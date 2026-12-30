@@ -1,0 +1,1111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="light dark" />
+<link rel="icon" href="data:," />
+<title>Live Subtitles</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2.25rem; }
+  body { padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)); }
+
+  :root{
+    --bg:#f4f1ea; --panel:#fffdf8; --ink:#191713; --muted:#6b6558;
+    --line:#ddd5c4; --accent:#b7791f; --accent-ink:#7a4d08; --accent-soft:#f7ead2;
+    --stage:#100f0d; --stage-ink:#fff8e6; --stage-dim:#cbbf9f;
+    --good:#1e7d4f; --bad:#b3261e; --radius:16px;
+    --caption-size:2rem;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#141311; --panel:#1d1b18; --ink:#f2ecdf; --muted:#a89e8a;
+      --line:#37332b; --accent:#e8b64c; --accent-ink:#f3cd7e; --accent-soft:#332a18;
+      --stage:#000000; --stage-ink:#fff8e6; --stage-dim:#cbbf9f;
+      --good:#5fc98d; --bad:#ff8a80;
+    }
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{
+    margin:0; background:var(--bg); color:var(--ink);
+    font-family:"Atkinson Hyperlegible", system-ui, -apple-system, "Segoe UI", sans-serif;
+    line-height:1.5;
+  }
+  .wrap{max-width:1180px; margin:0 auto; padding:20px 18px 48px}
+  header.lede{max-width:760px; margin:6px 0 20px}
+  header.lede h1{font-size:clamp(1.7rem,4.5vw,2.5rem); line-height:1.12; margin:0 0 8px; letter-spacing:-.01em}
+  header.lede h1 .hl{color:var(--accent-ink); box-shadow:inset 0 -.32em 0 var(--accent-soft)}
+  header.lede p{margin:0; color:var(--muted); font-size:1.02rem}
+
+  .layout{display:grid; grid-template-columns:350px 1fr; gap:18px; align-items:start}
+  @media (max-width:860px){
+    .layout{display:flex; flex-direction:column}
+    .layout > div{width:100%}
+    .layout > .col-main{order:-1}
+  }
+
+  .panel{background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); padding:18px}
+  .panel h2{font-size:.95rem; margin:0 0 12px; letter-spacing:.02em}
+  .panel + .panel{margin-top:18px}
+
+  /* source picker */
+  .sources{display:grid; gap:8px}
+  .source{
+    display:flex; gap:12px; align-items:flex-start; text-align:left; width:100%;
+    background:transparent; color:var(--ink); border:1.5px solid var(--line);
+    border-radius:12px; padding:12px 14px; cursor:pointer; font:inherit;
+  }
+  .source svg{flex:0 0 auto; margin-top:2px; color:var(--muted)}
+  .source b{display:block; font-size:1rem}
+  .source span{display:block; color:var(--muted); font-size:.88rem; line-height:1.4}
+  .source[aria-pressed="true"]{border-color:var(--accent); background:var(--accent-soft)}
+  .source[aria-pressed="true"] svg{color:var(--accent-ink)}
+  .source:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible{outline:3px solid var(--accent); outline-offset:2px}
+
+  .steps{margin:14px 0 0; padding-left:1.25rem; color:var(--muted); font-size:.92rem}
+  .steps li{margin:4px 0}
+  .steps b{color:var(--ink)}
+  .warn{
+    margin-top:12px; padding:10px 12px; border-radius:10px; font-size:.9rem;
+    background:var(--accent-soft); color:var(--ink); border:1px solid var(--line);
+  }
+  .warn[hidden]{display:none}
+
+  /* standalone escape hatch (embedded views block tab capture) */
+  .standalone{
+    background:var(--accent-soft); border:1.5px solid var(--accent);
+    border-radius:var(--radius); padding:18px; margin:0 0 18px;
+  }
+  .standalone[hidden]{display:none}
+  .standalone h2{margin:0 0 6px; font-size:1.12rem}
+  .standalone p{margin:0 0 12px; max-width:720px}
+  .standalone .row{display:flex; gap:10px; flex-wrap:wrap; align-items:center}
+  .standalone .note{margin:12px 0 0; font-size:.92rem; color:var(--muted)}
+  .standalone .note[hidden]{display:none}
+  .standalone .btn.flash{outline:3px solid var(--accent-ink); outline-offset:3px}
+  /* Shown only if the page script never runs (e.g. a blob tab that inherited
+     the embedding frame's restrictions): the script removes it on load, and
+     the delay keeps it from flashing on a normal load. */
+  .script-check{
+    background:#fbe9e7; color:#5f1410; border:1.5px solid var(--bad);
+    border-radius:var(--radius); padding:16px 18px; margin:0 0 18px;
+    opacity:0; visibility:hidden; animation:script-check-in .3s ease 1.4s forwards;
+  }
+  @media (prefers-color-scheme: dark){ .script-check{background:#3a1714; color:#ffd9d4} }
+  @keyframes script-check-in{to{opacity:1; visibility:visible}}
+  .script-check h2{margin:0 0 6px; font-size:1.08rem}
+  .script-check p{margin:0}
+
+  label.field{display:block; margin-top:16px; font-size:.9rem; font-weight:700}
+  select{
+    width:100%; margin-top:6px; padding:9px 10px; font:inherit; font-size:1rem;
+    color:var(--ink); background:var(--panel); border:1.5px solid var(--line); border-radius:10px;
+  }
+  .slider-row{display:flex; align-items:center; gap:12px; margin-top:6px}
+  .slider-row input[type="range"]{flex:1; accent-color:var(--accent); min-height:2.25rem}
+  .slider-row output{font-family:"IBM Plex Mono",monospace; font-size:.85rem; color:var(--muted); min-width:3.2em; text-align:right}
+
+  .filebox{margin-top:14px}
+  .filebox[hidden]{display:none}
+  .filebox input[type="file"]{width:100%; font:inherit; font-size:.92rem; color:var(--muted)}
+  video.filepreview{width:100%; border-radius:12px; background:#000; margin-top:10px; max-height:220px}
+  video.filepreview[hidden]{display:none}
+
+  /* stage */
+  .stage{
+    background:var(--stage); color:var(--stage-ink); border-radius:var(--radius);
+    padding:22px 22px 26px; min-height:300px; display:flex; flex-direction:column;
+    border:1px solid #2a2721;
+  }
+  .stage:fullscreen{border-radius:0; justify-content:center}
+  .stage-top{display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:14px}
+  .status{
+    display:inline-flex; align-items:center; gap:8px; font-size:.88rem; font-weight:700;
+    padding:5px 12px; border-radius:999px; border:1px solid #453f31; color:var(--stage-dim);
+  }
+  .status .dot{width:9px; height:9px; border-radius:50%; background:#6b6558; flex:0 0 auto}
+  .status.live{color:#ffe9b0; border-color:#7a5c14}
+  .status.live .dot{background:#e8b64c; animation:pulse 1.4s ease-in-out infinite}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+  @media (prefers-reduced-motion: reduce){ .status.live .dot{animation:none} }
+  .elapsed{font-family:"IBM Plex Mono",monospace; font-size:.9rem; color:var(--stage-dim)}
+  .meter{flex:1 1 90px; height:8px; border-radius:99px; background:#2a2721; overflow:hidden; min-width:70px}
+  .meter i{display:block; height:100%; width:0%; background:linear-gradient(90deg,#8a6d2f,#e8b64c); transition:width .08s linear}
+  .stage-actions{margin-left:auto; display:flex; gap:8px}
+  .ghost{
+    background:transparent; color:var(--stage-dim); border:1px solid #453f31; border-radius:10px;
+    padding:7px 12px; font:inherit; font-size:.88rem; cursor:pointer; min-height:2.25rem;
+  }
+  .ghost:hover{color:var(--stage-ink); border-color:#7a6c48}
+  .ghost[hidden]{display:none}
+
+  /* Fixed two-line subtitle area: captions replace/roll within it instead
+     of growing downward like an article, so the stage never changes height. */
+  .caption-box{
+    margin-top:auto; text-align:center; padding:10px 4px 2px;
+    height:calc(var(--caption-size) * 1.32 * 2 + 12px);
+    display:flex; align-items:flex-end; justify-content:center;
+  }
+  .stage:fullscreen .caption-box{margin-bottom:4vh}
+  .caption-live{
+    font-size:var(--caption-size); line-height:1.32; font-weight:700; margin:0;
+    width:100%; max-width:100%;
+  }
+  .caption-live .cap-line{display:block; white-space:nowrap}
+  .caption-live .interim{color:#e8d9ae; font-weight:400; font-style:italic}
+  .caption-live .placeholder{color:#8a7f63; font-weight:400; font-size:.62em; line-height:1.5; display:block; text-wrap:balance}
+  .stage-msg{margin:14px 0 0; text-align:center; color:#f0c9c4; font-size:.95rem}
+  .stage-msg[hidden]{display:none}
+  .stage-msg.info{color:var(--stage-dim)}
+
+  .startbar{display:flex; gap:10px; margin-top:16px; flex-wrap:wrap}
+  .btn{
+    font:inherit; font-weight:700; font-size:1.05rem; cursor:pointer; border-radius:12px;
+    padding:13px 22px; border:1.5px solid var(--line); background:var(--panel); color:var(--ink);
+    min-height:3rem;
+  }
+  .btn.primary{flex:1 1 220px; background:var(--accent); border-color:var(--accent); color:#1c1503}
+  @media (prefers-color-scheme: dark){ .btn.primary{color:#241a02} }
+  .btn.primary.stop{background:var(--bad); border-color:var(--bad); color:#fff}
+  .btn:disabled{opacity:.45; cursor:not-allowed}
+  .btn.small{font-size:.92rem; padding:9px 14px; min-height:2.5rem; font-weight:400}
+
+  /* transcript */
+  .transcript-head{display:flex; align-items:center; gap:8px; flex-wrap:wrap}
+  .transcript-head h2{margin:0 auto 0 0}
+  .transcript{margin-top:12px; max-height:340px; overflow:auto; padding-right:4px}
+  .transcript:empty::after{content:"Finished lines will collect here with timestamps, ready to copy or download as an .srt subtitle file."; color:var(--muted); font-size:.94rem}
+  .line{display:flex; gap:14px; padding:7px 0; border-bottom:1px dashed var(--line)}
+  .line:last-child{border-bottom:none}
+  .line time{font-family:"IBM Plex Mono",monospace; font-size:.82rem; color:var(--accent-ink); padding-top:3px; flex:0 0 auto}
+  .line p{margin:0; overflow-wrap:anywhere}
+  .toast{font-size:.9rem; color:var(--good); min-height:1.4em; margin:8px 0 0}
+
+  details.limits{margin-top:18px}
+  details.limits summary{cursor:pointer; font-weight:700; padding:6px 0}
+  details.limits .body{color:var(--muted); font-size:.94rem}
+  details.limits li{margin:6px 0}
+  a{color:var(--accent-ink)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="lede">
+    <h1>Subtitles for videos that <span class="hl">don’t have any</span></h1>
+    <p>Open the video in another tab, share that tab’s audio here, and read along as captions appear. Works for embedded players like the Conduct blog video, YouTube, lectures — anything playing in your browser.</p>
+  </header>
+
+  <div class="script-check" id="script-check" role="alert">
+    <h2>The buttons aren’t running in this tab</h2>
+    <p>This copy was opened from inside Muse’s frame and inherited its restrictions, so its script was blocked — pressing Start captions here will do nothing. Go back to the Live Subtitles page in Muse, use <b>Download standalone file</b> in the yellow box, and open the downloaded <b>live-subtitles.html</b> in Chrome instead.</p>
+  </div>
+
+  <section class="standalone" id="standalone" hidden aria-labelledby="standalone-h">
+    <h2 id="standalone-h">First, get the standalone version</h2>
+    <p id="standalone-text">Even with Muse open in a Chrome tab, this app runs inside a frame within that page — and Chrome blocks tab sharing <b>and the microphone</b> for frames like this. That’s why pressing Start said “sharing was cancelled or blocked” or “microphone access was declined” without ever showing the picker or a permission prompt. It isn’t anything you did wrong, and retrying Start here won’t help. A tab opened from inside this frame inherits the same blocks, so the reliable route is the downloaded file: it runs outside the frame, where Chrome’s sharing window and microphone prompt work.</p>
+    <div class="row">
+      <button type="button" class="btn primary" id="standalone-download" style="flex:0 1 auto">Download standalone file</button>
+      <button type="button" class="btn" id="standalone-open">Try opening in a new tab</button>
+    </div>
+    <p class="note" id="standalone-note"><b>1.</b> Download the file. <b>2.</b> Open <b>live-subtitles.html</b> in Chrome (double-click it, or drag it into a Chrome window), keeping the video in another tab. <b>3.</b> There, press <b>Start captions</b>, choose <b>Chrome Tab</b> at the top of Chrome’s sharing window, click the video’s tab, tick <b>“Also share tab audio”</b> (bottom-left), then press <b>Share</b> and play the video.</p>
+  </section>
+
+  <div class="layout">
+    <div>
+      <section class="panel" aria-labelledby="src-h">
+        <h2 id="src-h">1 · Where is the sound coming from?</h2>
+        <div class="sources" role="group" aria-label="Audio source">
+          <button type="button" class="source" id="src-tab" aria-pressed="true">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9h18M7 7h.01M10 7h.01"/></svg>
+            <span><b>A browser tab</b><span>Best quality. Captions the tab’s audio directly — no microphone, no room noise.</span></span>
+          </button>
+          <button type="button" class="source" id="src-mic" aria-pressed="false">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+            <span><b>My microphone</b><span>For a TV, phone, or an app like Netflix. Play the sound out loud near this device.</span></span>
+          </button>
+          <button type="button" class="source" id="src-file" aria-pressed="false">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M10 12l5 3-5 3z"/></svg>
+            <span><b>A file on this device</b><span>Pick a video or audio file; it plays here with live captions.</span></span>
+          </button>
+        </div>
+
+        <ol class="steps" id="steps"></ol>
+        <div class="warn" id="src-warn" hidden></div>
+
+        <div class="filebox" id="filebox" hidden>
+          <input type="file" id="file-input" accept="video/*,audio/*" aria-label="Choose a video or audio file">
+          <video class="filepreview" id="file-video" controls playsinline hidden></video>
+        </div>
+
+        <label class="field" for="lang">Spoken language
+          <select id="lang">
+            <option value="en-GB" selected>English (UK)</option>
+            <option value="en-US">English (US)</option>
+            <option value="en-AU">English (Australia)</option>
+            <option value="zh-TW">中文（台灣）</option>
+            <option value="zh-CN">中文（简体）</option>
+            <option value="ko-KR">한국어</option>
+            <option value="ja-JP">日本語</option>
+            <option value="es-ES">Español</option>
+            <option value="fr-FR">Français</option>
+            <option value="de-DE">Deutsch</option>
+          </select>
+        </label>
+
+        <label class="field" for="size">Caption size</label>
+        <div class="slider-row">
+          <input type="range" id="size" min="20" max="52" step="2" value="32" aria-label="Caption size in pixels">
+          <output id="size-out" for="size">32px</output>
+        </div>
+      </section>
+
+      <details class="limits panel">
+        <summary>What this can and can’t do</summary>
+        <div class="body">
+          <ul>
+            <li><b>Tab captions need desktop Chrome or Edge</b> (version 135 or newer) — that’s what lets a page transcribe another tab’s audio. On a phone, use microphone mode.</li>
+            <li><b>Inside an app’s embedded view</b> (like Muse’s), Chrome blocks tab sharing and the microphone before any picker appears. Use the yellow box at the top to download the standalone file and open it in Chrome. (A tab opened from inside the frame inherits the same blocks, so its buttons may not respond.)</li>
+            <li><b>Netflix and similar apps:</b> if it plays in a Chrome tab, try tab mode. If the app blocks capture or you’re watching on a TV, microphone mode still works — turn the volume up and keep this device nearby.</li>
+            <li><b>Nothing is recorded or saved.</b> The transcript lives only in this tab until you copy or download it. Depending on your browser, speech recognition may send audio to Google or Apple to transcribe.</li>
+            <li>Captions run a second or two behind the speech, and names or fast overlapping talk can come out wrong. Treat them as a reading aid, not a perfect transcript.</li>
+          </ul>
+        </div>
+      </details>
+    </div>
+
+    <div class="col-main">
+      <section class="stage" id="stage" aria-label="Live captions">
+        <div class="stage-top">
+          <span class="status" id="status"><span class="dot"></span><span id="status-text">Not listening</span></span>
+          <span class="elapsed" id="elapsed">00:00</span>
+          <div class="meter" aria-hidden="true"><i id="meter-fill"></i></div>
+          <div class="stage-actions">
+            <button type="button" class="ghost" id="pip-btn" hidden>Pop out captions</button>
+            <button type="button" class="ghost" id="fs-btn">Full screen</button>
+          </div>
+        </div>
+        <div class="caption-box" aria-live="polite">
+          <p class="caption-live" id="caption-live"><span class="placeholder">Press Start, then play the video.<br>Captions appear here, two lines at a time.</span></p>
+        </div>
+        <p class="stage-msg" id="stage-msg" hidden></p>
+      </section>
+
+      <div class="startbar">
+        <button type="button" class="btn primary" id="toggle-btn">▶ Start captions</button>
+      </div>
+      <p class="toast" id="start-hint" hidden style="color:var(--muted)">In this embedded view Chrome blocks sharing and the microphone, so Start takes you to the standalone download above, where they work.</p>
+
+      <section class="panel" style="margin-top:18px" aria-labelledby="tr-h">
+        <div class="transcript-head">
+          <h2 id="tr-h">Transcript</h2>
+          <button type="button" class="btn small" id="copy-btn">Copy text</button>
+          <button type="button" class="btn small" id="srt-btn">Download .srt</button>
+          <button type="button" class="btn small" id="clear-btn">Clear</button>
+        </div>
+        <div class="transcript" id="transcript"></div>
+        <p class="toast" id="toast" role="status"></p>
+      </section>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+  "use strict";
+  var scriptCheck = document.getElementById("script-check");
+  if (scriptCheck) scriptCheck.remove();
+  var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  var $ = function(id){ return document.getElementById(id); };
+
+  var state = {
+    source: "tab",            // tab | mic | file
+    wantListening: false,
+    recognition: null,
+    stream: null,             // captured MediaStream (tab / mic)
+    track: null,              // audio track fed to recognition
+    audioCtx: null, analyser: null, meterRaf: 0,
+    segments: [],             // {start, end, text} seconds from session start
+    sessionStart: 0, elapsedBefore: 0, timerInt: 0,
+    interim: "", committedTokens: [],
+    segStart: null, restartTimer: 0, fatal: false,
+    pipWindow: null, pipLive: null,
+    fileUrl: null
+  };
+
+  var stepsEl = $("steps"), warnEl = $("src-warn"), statusEl = $("status"),
+      statusText = $("status-text"), elapsedEl = $("elapsed"),
+      liveEl = $("caption-live"),
+      msgEl = $("stage-msg"), toggleBtn = $("toggle-btn"),
+      transcriptEl = $("transcript"), toastEl = $("toast");
+
+  var isChromium = /Chrome|Chromium|Edg\//.test(navigator.userAgent) && !/OPR\//.test(navigator.userAgent);
+  var canTab = !!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia);
+
+  /* Embedded views (e.g. inside Muse) block display-capture and the
+     microphone via permissions policy / sandboxing: getDisplayMedia rejects
+     instantly and Chrome's sharing picker never appears. The escape hatch is
+     a standalone copy of this page in its own top-level tab. */
+  var embedded = false;
+  try { embedded = window.self !== window.top; } catch (e) { embedded = true; }
+
+  function showStandalone(scroll){
+    var box = $("standalone");
+    if (!box) return;
+    box.hidden = false;
+    if (scroll) box.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  function standaloneHtml(kind){
+    var clone = document.documentElement.cloneNode(true);
+    /* Tag which route this copy is for: "blob" = opened in a new tab from
+       inside the embedded frame (inherits its restrictions), "file" = the
+       downloaded live-subtitles.html (the working route). The two must not
+       be confused: a file:// page has an opaque origin just like a blob tab
+       from a sandboxed frame, but capture and the microphone work in it. */
+    clone.setAttribute("data-standalone-copy", kind === "blob" ? "blob" : "file");
+    var box = clone.querySelector("#standalone");
+    if (box) box.hidden = true;
+    var hint = clone.querySelector("#start-hint");
+    if (hint) hint.hidden = true;
+    var tr = clone.querySelector("#transcript");
+    if (tr) tr.innerHTML = "";
+    var toast = clone.querySelector("#toast");
+    if (toast) toast.textContent = "";
+    var msg = clone.querySelector("#stage-msg");
+    if (msg) { msg.hidden = true; msg.textContent = ""; }
+    var cap = clone.querySelector("#caption-live");
+    if (cap) cap.innerHTML = '<span class="placeholder">Press Start, then play the video.<br>Captions appear here, two lines at a time.</span>';
+    /* The live page's script already removed the script-check banner;
+       put it back so a copy whose script is blocked can explain itself. */
+    if (!clone.querySelector("#script-check")) {
+      var sc = document.createElement("div");
+      sc.className = "script-check"; sc.id = "script-check"; sc.setAttribute("role", "alert");
+      sc.innerHTML = "<h2>The buttons aren’t running in this tab</h2>" +
+        "<p>This copy was opened from inside Muse’s frame and inherited its restrictions, so its script was blocked — pressing Start captions here will do nothing. Go back to the Live Subtitles page in Muse, use <b>Download standalone file</b> in the yellow box, and open the downloaded <b>live-subtitles.html</b> in Chrome instead.</p>";
+      var lede = clone.querySelector("header.lede") || clone.querySelector("header");
+      var wrap = clone.querySelector(".wrap");
+      if (lede && lede.parentNode) lede.parentNode.insertBefore(sc, lede.nextSibling);
+      else if (wrap) wrap.insertBefore(sc, wrap.firstChild);
+      else clone.querySelector("body").insertBefore(sc, clone.querySelector("body").firstChild);
+    }
+    var tg = clone.querySelector("#toggle-btn");
+    if (tg) { tg.disabled = false; tg.classList.remove("stop"); tg.textContent = "▶ Start captions"; }
+    var st = clone.querySelector("#status-text");
+    if (st) st.textContent = "Not listening";
+    var el = clone.querySelector("#elapsed");
+    if (el) el.textContent = "00:00";
+    return "<!doctype html>\n" + clone.outerHTML;
+  }
+  function standaloneBlob(kind){
+    return new Blob([standaloneHtml(kind)], { type: "text/html;charset=utf-8" });
+  }
+  /* Desktop Chrome in an embedded frame: capture/mic are blocked before any
+     picker or prompt, so Start routes straight to the standalone tab. */
+  var embeddedDesktopChrome = embedded && isChromium && canTab;
+  /* Only the blob: copy opened from inside the embedding frame is the
+     restricted one: it inherits that frame's sandbox/CSP restrictions, can
+     end up with an opaque origin and no mediaDevices at all, and Start
+     appears dead there. The downloaded file is NOT restricted even though
+     file:// also has an opaque origin (window.origin === "null") — keying
+     off the origin, or off a stamp shared by both copies, misidentifies the
+     downloaded file as the blocked tab. So detect by protocol + copy kind:
+     blob: protocol with the "blob" stamp is restricted; file: protocol (or
+     the "file" stamp) is the working standalone route and Start must
+     attempt capture there. */
+  var copyKind = document.documentElement.getAttribute("data-standalone-copy");
+  var inBlobTab = window.location.protocol === "blob:" && copyKind === "blob";
+  var isDownloadedFile = window.location.protocol === "file:" || copyKind === "file";
+  var restrictedStandalone = !embedded && inBlobTab && !isDownloadedFile;
+  function openStandalone(){
+    var url = URL.createObjectURL(standaloneBlob("blob"));
+    var win = null;
+    try { win = window.open(url + "#ready", "_blank"); } catch (e) { win = null; }
+    setTimeout(function(){ URL.revokeObjectURL(url); }, 60000);
+    return !!win;
+  }
+
+  var STEPS = {
+    tab: [
+      "If the yellow box above is showing, <b>download the standalone file</b> and open it in Chrome first — tab sharing is blocked inside embedded views, and in tabs opened from inside them.",
+      "Open the video in <b>another tab</b> of this browser and pause it near where you want to start.",
+      "Press <b>Start captions</b> below. In Chrome’s sharing window choose <b>Chrome Tab</b>, click the video’s tab, and tick <b>“Also share tab audio”</b> — this is the important bit.",
+      "Switch back to the video tab and press play. Keep this tab open; use <b>Pop out captions</b> to float them over the video."
+    ],
+    mic: [
+      "Play the video <b>out loud</b> — TV, phone, or this device’s speakers. Headphones won’t work; the microphone needs to hear it.",
+      "Press <b>Start captions</b> and allow microphone access.",
+      "Keep this device near the sound and the room fairly quiet for the clearest captions."
+    ],
+    file: [
+      "Choose a <b>video or audio file</b> below.",
+      "Press <b>Start captions</b> — the file plays here and captions follow along.",
+      "Pause the file any time; captions pause with it. Press Stop when you’re done."
+    ]
+  };
+
+  function setSource(src){
+    if (state.wantListening) stopAll("Source changed — press Start when you’re ready.");
+    state.source = src;
+    ["tab","mic","file"].forEach(function(s){
+      $("src-" + s).setAttribute("aria-pressed", s === src ? "true" : "false");
+    });
+    stepsEl.innerHTML = STEPS[src].map(function(t){ return "<li>" + t + "</li>"; }).join("");
+    $("filebox").hidden = src !== "file";
+    updateWarn();
+  }
+
+  function updateWarn(){
+    var text = "";
+    if (!SR) {
+      text = "This browser doesn’t offer speech recognition, so captions can’t run here. Try Chrome or Edge on a computer, or Safari on an iPhone/iPad.";
+    } else if (state.source === "tab" && !canTab) {
+      text = "This browser can’t share tab audio (phones can’t). Use microphone mode here, or open this page in desktop Chrome/Edge for tab captions.";
+    } else if (state.source === "tab" && !isChromium) {
+      text = "Tab-audio captions need desktop Chrome or Edge 135+. In this browser the picker may open but the audio can’t be transcribed — microphone mode is the reliable option here.";
+    }
+    warnEl.hidden = !text;
+    warnEl.textContent = text;
+    /* Start stays clickable even when capture/recognition look unavailable,
+       so a press always produces a visible explanation instead of nothing. */
+    toggleBtn.disabled = false;
+  }
+
+  function showMsg(text, info){
+    msgEl.hidden = !text;
+    msgEl.textContent = text || "";
+    msgEl.className = "stage-msg" + (info ? " info" : "");
+    if (text && !info) msgEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+  function setStatus(text, live){
+    statusText.textContent = text;
+    statusEl.classList.toggle("live", !!live);
+  }
+
+  function fmtClock(sec){
+    sec = Math.max(0, Math.floor(sec));
+    var m = Math.floor(sec / 60), s = sec % 60;
+    return (m < 10 ? "0" : "") + m + ":" + (s < 10 ? "0" : "") + s;
+  }
+  function fmtSrt(sec){
+    var ms = Math.round((sec % 1) * 1000), s = Math.floor(sec);
+    var h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), ss = s % 60;
+    function p(n, w){ n = String(n); while (n.length < w) n = "0" + n; return n; }
+    return p(h,2) + ":" + p(m,2) + ":" + p(ss,2) + "," + p(ms,3);
+  }
+  function nowSec(){
+    return state.elapsedBefore + (state.sessionStart ? (Date.now() - state.sessionStart) / 1000 : 0);
+  }
+
+  /* ---------- subtitle lines ----------
+     The stage and the pop-out show at most two short lines at a time, like
+     broadcast subtitles. Finished speech is kept as committed tokens and
+     chunked into lines; the in-progress (interim) phrase is chunked
+     separately and rolls the older line off as it grows, so a long
+     uninterrupted sentence never piles up into an article-like block.
+     The full text still accumulates in the transcript below. */
+  function tokenize(text, interim){
+    var tokens = [];
+    var re = /[\u3040-\u30ff\u3400-\u9fff]|[^\s\u3040-\u30ff\u3400-\u9fff]+/g;
+    var m;
+    while ((m = re.exec(text)) !== null) {
+      tokens.push({ text: m[0], interim: !!interim, breakAfter: false });
+    }
+    return tokens;
+  }
+  function isCjkChar(token){
+    return token.text.length === 1 && token.text.charCodeAt(0) > 0x2e7f;
+  }
+  function tokenUnits(token){
+    var units = 0;
+    for (var i = 0; i < token.text.length; i++) {
+      units += token.text.charCodeAt(i) > 0x2e7f ? 1.85 : 1;
+    }
+    return units;
+  }
+  function needsSpace(prev, token){
+    if (!prev) return false;
+    // No spaces around single CJK characters; words elsewhere are spaced.
+    return !isCjkChar(prev) && !isCjkChar(token);
+  }
+  function endsSentence(token){ return /[.!?…。！？]["'”’)]?$/.test(token.text); }
+  function endsClause(token){ return /[,;:，、；：]["'”’)]?$/.test(token.text); }
+
+  /* Greedy line breaking anchored at the start of the token list, so lines
+     already on screen keep their breaks as new words arrive. Sentence and
+     clause punctuation are preferred break points. */
+  function chunkLines(tokens, capacity){
+    var lines = [], line = [], units = 0;
+    function flush(){
+      if (line.length) { lines.push(line); line = []; units = 0; }
+    }
+    tokens.forEach(function(token){
+      var add = tokenUnits(token) +
+        (line.length && needsSpace(line[line.length - 1], token) ? 1 : 0);
+      if (line.length && units + add > capacity) flush();
+      if (line.length && needsSpace(line[line.length - 1], token)) units += 1;
+      line.push(token);
+      units += tokenUnits(token);
+      if (endsSentence(token) && units >= capacity * 0.4) flush();
+      else if (token.breakAfter && (units >= capacity * 0.55 || endsSentence(token))) flush();
+      else if (endsClause(token) && units >= capacity * 0.78) flush();
+    });
+    flush();
+    return lines;
+  }
+
+  function escapeHtml(t){
+    return t.replace(/[&<>"']/g, function(c){
+      return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];
+    });
+  }
+  function lineText(line){
+    var out = "", prev = null;
+    line.forEach(function(token){
+      if (prev && needsSpace(prev, token)) out += " ";
+      out += token.text;
+      prev = token;
+    });
+    return out;
+  }
+  function lineHtml(line){
+    var html = "", prev = null, inInterim = false;
+    line.forEach(function(token){
+      var space = prev && needsSpace(prev, token) ? " " : "";
+      if (token.interim && !inInterim) { html += space + '<span class="interim">'; inInterim = true; }
+      else if (!token.interim && inInterim) { html += "</span>" + space; inInterim = false; }
+      else html += space;
+      html += escapeHtml(token.text);
+      prev = token;
+    });
+    if (inInterim) html += "</span>";
+    return '<span class="cap-line">' + html + "</span>";
+  }
+
+  /* How many character-units fit on one visual line at this width and font
+     size, estimated conservatively so a chunked line never wraps. */
+  function captionCapacity(el, fontPx){
+    var width = (el && el.clientWidth) || 640;
+    var cap = Math.floor(width / (fontPx * 0.56));
+    return Math.max(14, Math.min(44, cap));
+  }
+  function captionFontPx(){ return parseInt($("size").value, 10) || 32; }
+
+  function displayLines(capacity){
+    var committed = chunkLines(state.committedTokens, capacity);
+    var interim = state.interim ? chunkLines(tokenize(state.interim, true), capacity) : [];
+    var lines = interim.length ? committed.slice(-1).concat(interim) : committed;
+    return lines.slice(-2);
+  }
+
+  function renderCaption(){
+    var lines = displayLines(captionCapacity(liveEl, captionFontPx()));
+    var html;
+    if (lines.length) {
+      html = lines.map(lineHtml).join("");
+    } else if (state.wantListening) {
+      html = '<span class="placeholder">Listening…<br>Play the video; captions appear here.</span>';
+    } else {
+      html = '<span class="placeholder">Press Start, then play the video.<br>Captions appear here, two lines at a time.</span>';
+    }
+    liveEl.innerHTML = html;
+    if (state.pipLive) {
+      var pipFont = Math.min(34, captionFontPx());
+      state.pipLive.style.fontSize = pipFont + "px";
+      var pipLines = displayLines(captionCapacity(state.pipLive, pipFont));
+      state.pipLive.innerHTML = pipLines.length ? pipLines.map(lineHtml).join("") : html;
+    }
+  }
+
+  function pushCommitted(text){
+    var tokens = tokenize(text, false);
+    if (!tokens.length) return;
+    tokens[tokens.length - 1].breakAfter = true;
+    state.committedTokens = state.committedTokens.concat(tokens);
+    // Keep only the last few lines' worth, trimming at a line boundary so
+    // re-chunking on each render reproduces the same line breaks.
+    var lines = chunkLines(state.committedTokens, captionCapacity(liveEl, captionFontPx()));
+    if (lines.length > 4) {
+      state.committedTokens = lines.slice(-4).reduce(function(all, line){
+        return all.concat(line);
+      }, []);
+    }
+  }
+
+  /* A finished phrase may be a whole paragraph; split it into subtitle
+     cues of at most two short lines for the transcript and the .srt file,
+     sharing the phrase's time span between cues by length. */
+  function addSegment(text){
+    var end = nowSec();
+    var start = state.segStart != null ? state.segStart : Math.max(0, end - 3);
+    state.segStart = null;
+    var lines = chunkLines(tokenize(text, false), 40);
+    if (!lines.length) return;
+    var cues = [], cue = [];
+    lines.forEach(function(line){
+      cue.push(line);
+      if (cue.length === 2 || endsSentence(line[line.length - 1])) {
+        cues.push(cue);
+        cue = [];
+      }
+    });
+    if (cue.length) cues.push(cue);
+    var cueTexts = cues.map(function(cueLines){
+      return cueLines.map(lineText).join(" ");
+    });
+    var totalChars = cueTexts.reduce(function(sum, t){ return sum + t.length; }, 0);
+    var cursor = start;
+    cues.forEach(function(cueLines, i){
+      var share = totalChars ? cueTexts[i].length / totalChars : 1 / cues.length;
+      var dur = Math.max(0.8, (end - start) * share);
+      var seg = {
+        start: cursor, end: cursor + dur,
+        text: cueTexts[i], lines: cueLines.map(lineText)
+      };
+      cursor = seg.end;
+      state.segments.push(seg);
+      var row = document.createElement("div");
+      row.className = "line";
+      var time = document.createElement("time");
+      time.textContent = fmtClock(seg.start);
+      var p = document.createElement("p");
+      p.textContent = seg.text;
+      row.appendChild(time); row.appendChild(p);
+      transcriptEl.appendChild(row);
+    });
+    transcriptEl.scrollTop = transcriptEl.scrollHeight;
+  }
+
+  /* ---------- audio level meter ---------- */
+  function startMeter(stream){
+    stopMeter();
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      state.audioCtx = new AC();
+      var src = state.audioCtx.createMediaStreamSource(stream);
+      state.analyser = state.audioCtx.createAnalyser();
+      state.analyser.fftSize = 512;
+      src.connect(state.analyser);
+      var data = new Uint8Array(state.analyser.frequencyBinCount);
+      var fill = $("meter-fill");
+      (function tick(){
+        if (!state.analyser) return;
+        state.analyser.getByteTimeDomainData(data);
+        var sum = 0;
+        for (var i = 0; i < data.length; i++){ var v = (data[i] - 128) / 128; sum += v * v; }
+        var rms = Math.sqrt(sum / data.length);
+        fill.style.width = Math.min(100, Math.round(rms * 320)) + "%";
+        state.meterRaf = requestAnimationFrame(tick);
+      })();
+    } catch (e) { /* meter is decorative */ }
+  }
+  function stopMeter(){
+    cancelAnimationFrame(state.meterRaf);
+    state.analyser = null;
+    $("meter-fill").style.width = "0%";
+    if (state.audioCtx) { state.audioCtx.close().catch(function(){}); state.audioCtx = null; }
+  }
+
+  /* ---------- recognition lifecycle ---------- */
+  function buildRecognition(){
+    var rec = new SR();
+    rec.lang = $("lang").value;
+    rec.continuous = true;
+    rec.interimResults = true;
+    rec.maxAlternatives = 1;
+
+    rec.onresult = function(ev){
+      var interim = "";
+      for (var i = ev.resultIndex; i < ev.results.length; i++){
+        var r = ev.results[i];
+        var text = r[0].transcript.trim();
+        if (!text) continue;
+        if (r.isFinal) {
+          pushCommitted(text);
+          addSegment(text);
+        } else {
+          if (state.segStart == null) state.segStart = nowSec();
+          interim += (interim ? " " : "") + text;
+        }
+      }
+      state.interim = interim;
+      renderCaption();
+    };
+
+    rec.onerror = function(ev){
+      if (!state.wantListening) return;
+      var err = ev.error || "";
+      if (err === "no-speech" || err === "aborted") return; // onend will restart
+      if (err === "not-allowed" || err === "service-not-allowed") {
+        state.fatal = true;
+        showStandalone(true);
+        showMsg(embedded
+          ? "Speech recognition was blocked inside this embedded frame. Use the yellow box at the top to download the standalone file and open it in Chrome, then press Start there."
+          : state.source === "mic"
+            ? "Microphone access was blocked. Allow it in the browser’s site settings, then press Start again."
+            : "Speech recognition was blocked in this browser view. Open this page in desktop Chrome or Edge instead.");
+      } else if (err === "audio-capture") {
+        state.fatal = true;
+        showMsg("No audio source was found. Check the microphone or shared tab, then press Start again.");
+      } else if (err === "network") {
+        showMsg("The speech service couldn’t be reached — check your connection. Retrying…", true);
+      } else if (err === "language-not-supported") {
+        state.fatal = true;
+        showMsg("That spoken language isn’t supported by this browser’s recogniser. Try English (US).");
+      }
+    };
+
+    rec.onend = function(){
+      if (!state.wantListening) return;
+      if (state.fatal) { stopAll(); return; }
+      // Browsers stop after silence; quietly restart on the same track.
+      clearTimeout(state.restartTimer);
+      state.restartTimer = setTimeout(function(){
+        if (state.wantListening) startRecognition();
+      }, 300);
+    };
+    return rec;
+  }
+
+  function startRecognition(){
+    if (!state.recognition) state.recognition = buildRecognition();
+    state.recognition.lang = $("lang").value;
+    try {
+      if (state.track) state.recognition.start(state.track);
+      else state.recognition.start();
+    } catch (e) {
+      if (e && e.name === "InvalidStateError") return; // already running
+      // Older browser: start(track) unsupported.
+      if (state.source === "mic") {
+        try { state.recognition.start(); return; } catch (e2) {}
+      }
+      state.fatal = true;
+      showMsg("This browser can’t transcribe shared audio directly (desktop Chrome/Edge 135+ can). Switch to microphone mode and play the video out loud instead.");
+      stopAll();
+    }
+  }
+
+  async function acquireStream(){
+    if (state.source === "tab") {
+      var stream = await navigator.mediaDevices.getDisplayMedia({
+        video: true,
+        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+        preferCurrentTab: false,
+        selfBrowserSurface: "exclude"
+      });
+      var audioTracks = stream.getAudioTracks();
+      if (!audioTracks.length) {
+        stream.getTracks().forEach(function(t){ t.stop(); });
+        throw new Error("no-tab-audio");
+      }
+      stream.getVideoTracks().forEach(function(t){ t.enabled = false; });
+      audioTracks[0].addEventListener("ended", function(){
+        if (state.wantListening) stopAll("Sharing ended, so captions stopped. Press Start to share again.");
+      });
+      return stream;
+    }
+    if (state.source === "mic") {
+      return navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true }
+      });
+    }
+    // file
+    var video = $("file-video");
+    if (!state.fileUrl) throw new Error("no-file");
+    await video.play();
+    var capture = video.captureStream || video.mozCaptureStream;
+    if (!capture) throw new Error("no-capture");
+    var fstream = capture.call(video);
+    if (!fstream.getAudioTracks().length) throw new Error("no-capture");
+    return fstream;
+  }
+
+  async function startAll(){
+    showMsg("");
+    state.fatal = false;
+    if (!SR) {
+      setStatus("Not listening", false);
+      showMsg(restrictedStandalone
+        ? "Speech recognition isn’t available in this tab — it inherited Muse’s frame restrictions when it was opened from inside it. Go back to Live Subtitles in Muse, download the standalone file from the yellow box, and open live-subtitles.html in Chrome; Start works there."
+        : "This browser doesn’t offer speech recognition, so captions can’t run here. Open this page in desktop Chrome or Edge instead.");
+      if (restrictedStandalone) showStandalone(true);
+      return;
+    }
+    if (state.source === "tab" && !canTab) {
+      setStatus("Not listening", false);
+      showMsg(restrictedStandalone
+        ? "Tab sharing isn’t available in this tab — it inherited Muse’s frame restrictions when it was opened from inside it, so Chrome never shows the sharing picker here. Go back to Live Subtitles in Muse, download the standalone file from the yellow box, and open live-subtitles.html in Chrome; Start works there. Microphone mode may also be blocked in this tab."
+        : "This browser can’t share tab audio (phones can’t). Switch to microphone mode, or open this page in desktop Chrome/Edge for tab captions.");
+      if (restrictedStandalone) showStandalone(true);
+      return;
+    }
+    if (state.source === "mic" && !(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) {
+      setStatus("Not listening", false);
+      showMsg(restrictedStandalone
+        ? "The microphone isn’t available in this tab — it inherited Muse’s frame restrictions when it was opened from inside it, so Chrome never shows a permission prompt here. Go back to Live Subtitles in Muse, download the standalone file from the yellow box, and open live-subtitles.html in Chrome; Start works there."
+        : "This browser doesn’t offer microphone access here. Open this page in desktop Chrome or Edge instead.");
+      if (restrictedStandalone) showStandalone(true);
+      return;
+    }
+    setStatus(state.source === "tab" ? "Opening Chrome’s sharing window…" :
+              state.source === "mic" ? "Asking for the microphone…" : "Starting the file…", false);
+    toggleBtn.textContent = "… Starting";
+    showMsg(state.source === "tab"
+      ? "Chrome’s sharing window should appear now: choose Chrome Tab, click the video’s tab, tick “Also share tab audio”, then Share. If no window appears, this tab is still restricted — use the download in the yellow box instead."
+      : state.source === "mic"
+        ? "Chrome should ask for microphone permission now. If no prompt appears, this tab is still restricted — use the download in the yellow box instead."
+        : "Starting playback…", true);
+    var stream;
+    try {
+      stream = await acquireStream();
+    } catch (e) {
+      setStatus("Not listening", false);
+      toggleBtn.textContent = "▶ Start captions";
+      toggleBtn.classList.remove("stop");
+      if (e && e.message === "no-tab-audio") {
+        showMsg("That share had no audio. Press Start again, pick the video’s tab (not a window or screen), and tick “Share tab audio”.");
+      } else if (e && e.message === "no-file") {
+        showMsg("Choose a video or audio file first, then press Start.");
+      } else if (e && e.message === "no-capture") {
+        showMsg("This browser can’t pull audio out of a playing file (desktop Chrome/Edge can). Or play the file out loud and use microphone mode.");
+      } else if (e && (e.name === "NotAllowedError" || e.name === "SecurityError")) {
+        var policyBlocked = /permissions policy|disallowed|sandbox/i.test(e.message || "");
+        showStandalone(true);
+        if (embedded || policyBlocked) {
+          // No picker/prompt ever appeared: the embedded frame blocked it.
+          showMsg(state.source === "mic"
+            ? "Chrome blocked the microphone inside this embedded frame, so no permission prompt appeared. Use the yellow box at the top: download the standalone file, open live-subtitles.html in Chrome, then press Start there."
+            : "Chrome blocked sharing inside this embedded frame, so no picker appeared. Use the yellow box at the top: download the standalone file, open live-subtitles.html in Chrome, then press Start there.");
+        } else if (state.source === "mic") {
+          showMsg("Microphone access was declined with no prompt — Chrome may have it blocked for this site. Click the icon at the left of the address bar, set Microphone to Allow, then press Start again. Or use the yellow box at the top to download the standalone file and open it in Chrome.");
+        } else {
+          showMsg("Sharing was cancelled or blocked. If no picker appeared, use the yellow box at the top to download the standalone file and open it in Chrome. If the picker did appear, press Start again, choose Chrome Tab, click the video’s tab, and tick “Also share tab audio”.");
+        }
+      } else {
+        showMsg("Couldn’t start: " + (e && e.message ? e.message : e));
+      }
+      return;
+    }
+    state.stream = stream;
+    state.track = stream.getAudioTracks()[0] || null;
+    state.wantListening = true;
+    state.sessionStart = Date.now();
+    clearInterval(state.timerInt);
+    state.timerInt = setInterval(function(){ elapsedEl.textContent = fmtClock(nowSec()); }, 500);
+    elapsedEl.textContent = fmtClock(nowSec());
+    startMeter(stream);
+    startRecognition();
+    setStatus(state.source === "tab" ? "Listening to shared tab" :
+              state.source === "mic" ? "Listening to microphone" : "Listening to file", true);
+    toggleBtn.textContent = "■ Stop captions";
+    toggleBtn.classList.add("stop");
+    renderCaption();
+  }
+
+  function stopAll(note){
+    state.wantListening = false;
+    clearTimeout(state.restartTimer);
+    clearInterval(state.timerInt);
+    if (state.sessionStart) {
+      state.elapsedBefore = nowSec();
+      state.sessionStart = 0;
+    }
+    if (state.recognition) {
+      try { state.recognition.stop(); } catch (e) {}
+      state.recognition = null;
+    }
+    if (state.stream) {
+      state.stream.getTracks().forEach(function(t){ try { t.stop(); } catch (e) {} });
+      state.stream = null; state.track = null;
+    }
+    if (state.source === "file") { try { $("file-video").pause(); } catch (e) {} }
+    stopMeter();
+    state.interim = "";
+    setStatus("Not listening", false);
+    toggleBtn.textContent = "▶ Start captions";
+    toggleBtn.classList.remove("stop");
+    if (note) showMsg(note, true);
+    renderCaption();
+  }
+
+  toggleBtn.addEventListener("click", function(){
+    if (state.wantListening) { stopAll(); return; }
+    if (embeddedDesktopChrome && state.source !== "file") {
+      // Capture/mic can never start in this frame, and a tab opened from
+      // inside it inherits the same blocks (Start looks dead there). Route
+      // to the download, which truly escapes the frame.
+      showStandalone(true);
+      var dl = $("standalone-download");
+      dl.classList.add("flash");
+      setTimeout(function(){ dl.classList.remove("flash"); }, 2400);
+      showMsg("Chrome blocks sharing and the microphone inside this frame, so Start can’t work here. Download the standalone file in the yellow box above, open live-subtitles.html in Chrome, and press Start there — Chrome’s sharing window appears in that copy.", true);
+      return;
+    }
+    startAll();
+  });
+
+  ["tab","mic","file"].forEach(function(s){
+    $("src-" + s).addEventListener("click", function(){ setSource(s); });
+  });
+
+  $("lang").addEventListener("change", function(){
+    if (state.wantListening && state.recognition) {
+      // Restart recogniser so the new language takes effect.
+      var rec = state.recognition;
+      state.recognition = null;
+      try { rec.stop(); } catch (e) {}
+      setTimeout(function(){ if (state.wantListening) startRecognition(); }, 350);
+    }
+  });
+
+  $("size").addEventListener("input", function(){
+    document.documentElement.style.setProperty("--caption-size", this.value + "px");
+    $("size-out").textContent = this.value + "px";
+    renderCaption(); // re-chunk lines for the new size
+  });
+  window.addEventListener("resize", renderCaption);
+
+  $("file-input").addEventListener("change", function(){
+    var f = this.files && this.files[0];
+    if (!f) return;
+    if (state.fileUrl) URL.revokeObjectURL(state.fileUrl);
+    state.fileUrl = URL.createObjectURL(f);
+    var video = $("file-video");
+    video.src = state.fileUrl;
+    video.hidden = false;
+    showMsg("File ready: " + f.name + " — press Start captions.", true);
+  });
+  $("file-video").addEventListener("ended", function(){
+    if (state.wantListening && state.source === "file") stopAll("File finished. Your transcript is below.");
+  });
+
+  /* ---------- pop-out + fullscreen ---------- */
+  var pipBtn = $("pip-btn");
+  if (window.documentPictureInPicture && documentPictureInPicture.requestWindow) {
+    pipBtn.hidden = false;
+    pipBtn.addEventListener("click", async function(){
+      if (state.pipWindow) { state.pipWindow.focus(); return; }
+      try {
+        var pip = await documentPictureInPicture.requestWindow({ width: 560, height: 160 });
+        state.pipWindow = pip;
+        var style = pip.document.createElement("style");
+        style.textContent =
+          "body{margin:0;background:#000;color:#fff8e6;font-family:'Atkinson Hyperlegible',system-ui,sans-serif;" +
+          "display:flex;flex-direction:column;justify-content:flex-end;text-align:center;padding:18px 22px;box-sizing:border-box;height:100vh}" +
+          ".live{font-size:30px;font-weight:700;line-height:1.32;margin:0;max-width:100%}" +
+          ".live .cap-line{display:block;white-space:nowrap}" +
+          ".live .interim{color:#e8d9ae;font-weight:400;font-style:italic}" +
+          ".live .placeholder{color:#8a7f63;font-weight:400;font-size:18px}";
+        pip.document.head.appendChild(style);
+        var live = pip.document.createElement("p"); live.className = "live";
+        pip.document.body.appendChild(live);
+        state.pipLive = live;
+        renderCaption();
+        pip.addEventListener("resize", renderCaption);
+        pip.addEventListener("pagehide", function(){
+          state.pipWindow = null; state.pipLive = null;
+        });
+      } catch (e) {
+        showMsg("Pop-out captions aren’t available in this browser view. You can still keep this tab beside the video.", true);
+      }
+    });
+  }
+
+  $("fs-btn").addEventListener("click", function(){
+    var stage = $("stage");
+    if (document.fullscreenElement) document.exitFullscreen();
+    else if (stage.requestFullscreen) stage.requestFullscreen().catch(function(){});
+  });
+
+  /* ---------- transcript actions ---------- */
+  function toast(text){
+    toastEl.textContent = text;
+    setTimeout(function(){ if (toastEl.textContent === text) toastEl.textContent = ""; }, 3500);
+  }
+  $("copy-btn").addEventListener("click", async function(){
+    if (!state.segments.length) { toast("Nothing to copy yet — run captions first."); return; }
+    var text = state.segments.map(function(s){ return s.text; }).join("\n");
+    try {
+      await navigator.clipboard.writeText(text);
+      toast("Transcript copied.");
+    } catch (e) {
+      var ta = document.createElement("textarea");
+      ta.value = text; document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand("copy"); toast("Transcript copied."); }
+      catch (e2) { toast("Copy was blocked by the browser."); }
+      ta.remove();
+    }
+  });
+  $("srt-btn").addEventListener("click", function(){
+    if (!state.segments.length) { toast("Nothing to download yet — run captions first."); return; }
+    var srt = state.segments.map(function(s, i){
+      return (i + 1) + "\n" + fmtSrt(s.start) + " --> " + fmtSrt(s.end) + "\n" +
+        (s.lines ? s.lines.join("\n") : s.text) + "\n";
+    }).join("\n");
+    var blob = new Blob([srt], { type: "text/plain;charset=utf-8" });
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "live-subtitles.srt";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function(){ URL.revokeObjectURL(a.href); }, 2000);
+    toast("Subtitle file downloaded.");
+  });
+  $("clear-btn").addEventListener("click", function(){
+    state.segments = [];
+    state.committedTokens = []; state.interim = "";
+    state.elapsedBefore = 0;
+    if (state.sessionStart) state.sessionStart = Date.now();
+    elapsedEl.textContent = "00:00";
+    transcriptEl.innerHTML = "";
+    renderCaption();
+    toast("Cleared.");
+  });
+
+  /* ---------- standalone escape hatch ---------- */
+  $("standalone-open").addEventListener("click", function(){
+    if (openStandalone()) {
+      $("standalone-note").innerHTML =
+        "Opened a new tab. If pressing <b>Start captions</b> there does nothing — no sharing window, no microphone prompt — that tab inherited this frame’s restrictions. Come back here, use <b>Download standalone file</b>, and open <b>live-subtitles.html</b> in Chrome instead; that copy works.";
+    } else {
+      $("standalone-note").innerHTML =
+        "This view blocked the new tab too. Use <b>Download standalone file</b> instead, then open the downloaded <b>live-subtitles.html</b> in Chrome and press Start there.";
+    }
+  });
+  $("standalone-download").addEventListener("click", function(){
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(standaloneBlob("file"));
+    a.download = "live-subtitles.html";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function(){ URL.revokeObjectURL(a.href); }, 2000);
+    $("standalone-note").innerHTML =
+      "Downloaded. Open <b>live-subtitles.html</b> in Chrome (double-click it, or drag it into a Chrome window), keep the video in another tab, then press <b>Start captions</b> there and tick <b>“Also share tab audio”</b>.";
+  });
+  if (embedded) showStandalone(false);
+  if (embeddedDesktopChrome) $("start-hint").hidden = false;
+  if (restrictedStandalone) {
+    $("standalone-h").textContent = "This tab still can’t reach Chrome’s sharing picker";
+    $("standalone-text").innerHTML =
+      "This copy was opened from inside Muse’s frame and inherited its restrictions, so Chrome blocks tab sharing and the microphone here too — that’s why Start captions seemed to do nothing. The downloaded file runs outside the frame, where both work. Download it below (or from the yellow box on the Live Subtitles page in Muse), open <b>live-subtitles.html</b> in Chrome, and press Start there.";
+    showStandalone(false);
+  }
+
+  setSource(canTab && isChromium ? "tab" : "mic");
+  renderCaption();
+  if (restrictedStandalone) {
+    showMsg("Start captions can’t work in this restricted tab — see the yellow box at the top for the downloaded file that does work.", true);
+  } else if (!embedded && isDownloadedFile) {
+    showMsg("You’re in the standalone file — sharing and the microphone work here. Press Start captions, then choose the video’s tab and tick “Also share tab audio”.", true);
+  }
+})();
+</script>
+</body>
+</html>
