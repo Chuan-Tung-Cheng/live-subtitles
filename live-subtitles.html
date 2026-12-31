@@ -133,6 +133,8 @@
   @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
   @media (prefers-reduced-motion: reduce){ .status.live .dot{animation:none} }
   .elapsed{font-family:"IBM Plex Mono",monospace; font-size:.9rem; color:var(--stage-dim)}
+  .diag{font-family:"IBM Plex Mono",monospace; font-size:.76rem; color:var(--stage-dim)}
+  .diag[hidden]{display:none}
   .meter{flex:1 1 90px; height:8px; border-radius:99px; background:#2a2721; overflow:hidden; min-width:70px}
   .meter i{display:block; height:100%; width:0%; background:linear-gradient(90deg,#8a6d2f,#e8b64c); transition:width .08s linear}
   .stage-actions{margin-left:auto; display:flex; gap:8px}
@@ -269,7 +271,7 @@
           <ul>
             <li><b>Tab captions need desktop Chrome or Edge</b> (version 135 or newer) — that’s what lets a page transcribe another tab’s audio. On a phone, use microphone mode.</li>
             <li><b>Inside an app’s embedded view</b> (like Muse’s), Chrome blocks tab sharing and the microphone before any picker appears. Use the yellow box at the top to download the standalone file and open it in Chrome. (A tab opened from inside the frame inherits the same blocks, so its buttons may not respond.)</li>
-            <li><b>Netflix and similar apps:</b> if it plays in a Chrome tab, try tab mode. If the app blocks capture or you’re watching on a TV, microphone mode still works — turn the volume up and keep this device nearby.</li>
+            <li><b>Netflix and similar apps:</b> if it plays in a Chrome tab, try tab mode. If the app blocks capture or you’re watching on a TV, microphone mode still works — turn the volume up and keep this device nearby. Microphone mode asks Chrome to leave the speaker sound unprocessed (echo cancellation and noise suppression can erase played-back speech) and restarts recognition automatically after pauses, keeping any half-heard phrase instead of dropping it.</li>
             <li><b>Nothing is recorded or saved.</b> The transcript lives only in this tab until you copy or download it. Depending on your browser, speech recognition may send audio to Google or Apple to transcribe.</li>
             <li>Captions run a second or two behind the speech, and names or fast overlapping talk can come out wrong. Treat them as a reading aid, not a perfect transcript.</li>
           </ul>
@@ -282,6 +284,7 @@
         <div class="stage-top">
           <span class="status" id="status"><span class="dot"></span><span id="status-text">Not listening</span></span>
           <span class="elapsed" id="elapsed">00:00</span>
+          <span class="diag" id="diag" hidden></span>
           <div class="meter" aria-hidden="true"><i id="meter-fill"></i></div>
           <div class="stage-actions">
             <button type="button" class="ghost" id="pip-btn" hidden>Pop out captions</button>
@@ -332,6 +335,11 @@
     sessionStart: 0, elapsedBefore: 0, timerInt: 0,
     interim: "", committedTokens: [],
     segStart: null, restartTimer: 0, fatal: false,
+    recSeq: 0, finalCount: 0, gotResultThisSession: false,
+    useTrack: true, recTrack: null, meterTrack: null,
+    restartCount: 0, rapidRestarts: 0, lastResultAt: 0,
+    listeningSince: 0, listeningLabel: "Listening", restarting: false,
+    micProcessingOn: false,
     pipWindow: null, pipLive: null,
     fileUrl: null
   };
@@ -339,7 +347,7 @@
   var stepsEl = $("steps"), warnEl = $("src-warn"), statusEl = $("status"),
       statusText = $("status-text"), elapsedEl = $("elapsed"),
       liveEl = $("caption-live"),
-      msgEl = $("stage-msg"), toggleBtn = $("toggle-btn"),
+      msgEl = $("stage-msg"), toggleBtn = $("toggle-btn"), diagEl = $("diag"),
       transcriptEl = $("transcript"), toastEl = $("toast");
 
   var isChromium = /Chrome|Chromium|Edg\//.test(navigator.userAgent) && !/OPR\//.test(navigator.userAgent);
@@ -398,6 +406,8 @@
     if (st) st.textContent = "Not listening";
     var el = clone.querySelector("#elapsed");
     if (el) el.textContent = "00:00";
+    var dg = clone.querySelector("#diag");
+    if (dg) { dg.hidden = true; dg.textContent = ""; }
     return "<!doctype html>\n" + clone.outerHTML;
   }
   function standaloneBlob(kind){
@@ -438,7 +448,8 @@
     mic: [
       "Play the video <b>out loud</b> — TV, phone, or this device’s speakers. Headphones won’t work; the microphone needs to hear it.",
       "Press <b>Start captions</b> and allow microphone access.",
-      "Keep this device near the sound and the room fairly quiet for the clearest captions."
+      "Keep this device near the sound and the room fairly quiet for the clearest captions.",
+      "Captions restart automatically after pauses. If they still arrive in fragments, turn the speaker up and move closer — or, if the video is in Chrome, tab mode hears it directly and is far more reliable."
     ],
     file: [
       "Choose a <b>video or audio file</b> below.",
@@ -686,7 +697,16 @@
       var AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return;
       state.audioCtx = new AC();
-      var src = state.audioCtx.createMediaStreamSource(stream);
+      if (state.audioCtx.state === "suspended") state.audioCtx.resume().catch(function(){});
+      var meterStream = stream;
+      var origTrack = stream.getAudioTracks()[0];
+      if (origTrack && origTrack.clone) {
+        try {
+          state.meterTrack = origTrack.clone();
+          meterStream = new MediaStream([state.meterTrack]);
+        } catch (e) { state.meterTrack = null; }
+      }
+      var src = state.audioCtx.createMediaStreamSource(meterStream);
       state.analyser = state.audioCtx.createAnalyser();
       state.analyser.fftSize = 512;
       src.connect(state.analyser);
@@ -706,38 +726,104 @@
   function stopMeter(){
     cancelAnimationFrame(state.meterRaf);
     state.analyser = null;
+    if (state.meterTrack) { try { state.meterTrack.stop(); } catch (e) {} state.meterTrack = null; }
     $("meter-fill").style.width = "0%";
     if (state.audioCtx) { state.audioCtx.close().catch(function(){}); state.audioCtx = null; }
   }
 
-  /* ---------- recognition lifecycle ---------- */
-  function buildRecognition(){
+  /* ---------- recognition lifecycle ----------
+     Chrome ends a recognition session after pauses (and often right after
+     a final result) even with continuous=true, so keeping captions going
+     is mostly about restarting well:
+       - a FRESH recogniser instance per session (reusing one, and handing
+         it the same audio track again, can silently never restart — the
+         transcript then freezes after the first cue);
+       - a CLONED track per session, so if the recogniser consumes or ends
+         the track it was given, the original (and the level meter's clone)
+         stay alive for the next session;
+       - any half-heard interim phrase is committed to the transcript when
+         a session ends instead of being dropped;
+       - restart is near-immediate after a normal session, with backoff
+         only if sessions keep dying instantly (network trouble), so words
+         spoken during the gap are minimised without a restart loop. */
+  function updateDiag(){
+    if (!diagEl) return;
+    if (!state.wantListening) { diagEl.hidden = true; diagEl.textContent = ""; return; }
+    var parts = [];
+    if (state.lastResultAt) {
+      var ago = Math.max(0, Math.round((Date.now() - state.lastResultAt) / 1000));
+      parts.push(ago < 2 ? "heard just now" : "last heard " + ago + "s ago");
+    } else {
+      parts.push("no speech heard yet");
+    }
+    if (state.restartCount) parts.push("auto-restarts " + state.restartCount);
+    if (state.source === "mic" && state.micProcessingOn) parts.push("browser mic processing still on");
+    diagEl.hidden = false;
+    diagEl.textContent = parts.join(" · ");
+  }
+
+  function flushInterim(){
+    var text = (state.interim || "").trim();
+    if (!text) return;
+    state.interim = "";
+    pushCommitted(text);
+    addSegment(text);
+  }
+
+  function cleanupRecTrack(){
+    if (state.recTrack) { try { state.recTrack.stop(); } catch (e) {} state.recTrack = null; }
+  }
+
+  function buildRecognition(seq){
     var rec = new SR();
     rec.lang = $("lang").value;
     rec.continuous = true;
     rec.interimResults = true;
     rec.maxAlternatives = 1;
 
+    rec.onstart = function(){
+      if (seq !== state.recSeq) return;
+      state.restarting = false;
+      state.sessionStartedAt = Date.now();
+      if (state.wantListening) setStatus(state.listeningLabel, true);
+      updateDiag();
+    };
+
     rec.onresult = function(ev){
-      var interim = "";
-      for (var i = ev.resultIndex; i < ev.results.length; i++){
+      if (seq !== state.recSeq) return;
+      state.lastResultAt = Date.now();
+      state.gotResultThisSession = true;
+      state.rapidRestarts = 0;
+      if (state.wantListening && !state.restarting) setStatus(state.listeningLabel, true);
+      if (!msgEl.hidden && msgEl.className.indexOf("info") >= 0) showMsg("");
+      /* Walk ALL results, not just from resultIndex: in a continuous
+         session several interim results can be open at once, and reading
+         only the changed tail drops the earlier fragment. Finals already
+         committed in earlier events are skipped via finalCount. */
+      var interimParts = [];
+      var lastFinalIndex = -1;
+      for (var i = 0; i < ev.results.length; i++){
         var r = ev.results[i];
         var text = r[0].transcript.trim();
-        if (!text) continue;
         if (r.isFinal) {
-          pushCommitted(text);
-          addSegment(text);
-        } else {
+          lastFinalIndex = i;
+          if (i >= state.finalCount && text) {
+            pushCommitted(text);
+            addSegment(text);
+          }
+        } else if (text) {
           if (state.segStart == null) state.segStart = nowSec();
-          interim += (interim ? " " : "") + text;
+          interimParts.push(text);
         }
       }
-      state.interim = interim;
+      if (lastFinalIndex >= state.finalCount) state.finalCount = lastFinalIndex + 1;
+      state.interim = interimParts.join(" ");
       renderCaption();
+      updateDiag();
     };
 
     rec.onerror = function(ev){
-      if (!state.wantListening) return;
+      if (seq !== state.recSeq || !state.wantListening) return;
       var err = ev.error || "";
       if (err === "no-speech" || err === "aborted") return; // onend will restart
       if (err === "not-allowed" || err === "service-not-allowed") {
@@ -749,8 +835,13 @@
             ? "Microphone access was blocked. Allow it in the browser’s site settings, then press Start again."
             : "Speech recognition was blocked in this browser view. Open this page in desktop Chrome or Edge instead.");
       } else if (err === "audio-capture") {
-        state.fatal = true;
-        showMsg("No audio source was found. Check the microphone or shared tab, then press Start again.");
+        /* The track handed to this session may have been consumed; if the
+           original track is still live, onend restarts on a fresh clone.
+           Only give up when the source itself is gone. */
+        if (!state.track || state.track.readyState !== "live") {
+          state.fatal = true;
+          showMsg("No audio source was found. Check the microphone or shared tab, then press Start again.");
+        }
       } else if (err === "network") {
         showMsg("The speech service couldn’t be reached — check your connection. Retrying…", true);
       } else if (err === "language-not-supported") {
@@ -760,28 +851,75 @@
     };
 
     rec.onend = function(){
+      if (seq !== state.recSeq) return;
+      var lived = Date.now() - (state.sessionStartedAt || Date.now());
+      cleanupRecTrack();
+      state.recognition = null;
       if (!state.wantListening) return;
+      flushInterim(); // keep the half-heard phrase; this session won't finalise it
+      renderCaption();
       if (state.fatal) { stopAll(); return; }
-      // Browsers stop after silence; quietly restart on the same track.
+      if (lived < 1500 && !state.gotResultThisSession) state.rapidRestarts++;
+      else state.rapidRestarts = 0;
+      var delay = state.rapidRestarts
+        ? Math.min(2000, 250 * Math.pow(2, state.rapidRestarts - 1))
+        : 80;
+      state.restartCount++;
+      state.restarting = true;
+      setStatus("Reconnecting…", true);
+      updateDiag();
       clearTimeout(state.restartTimer);
       state.restartTimer = setTimeout(function(){
         if (state.wantListening) startRecognition();
-      }, 300);
+      }, delay);
     };
     return rec;
   }
 
   function startRecognition(){
-    if (!state.recognition) state.recognition = buildRecognition();
-    state.recognition.lang = $("lang").value;
+    if (!state.wantListening) return;
+    var seq = ++state.recSeq;
+    state.finalCount = 0;
+    state.gotResultThisSession = false;
+    state.sessionStartedAt = Date.now();
+    var rec = buildRecognition(seq);
+    state.recognition = rec;
+    rec.lang = $("lang").value;
     try {
-      if (state.track) state.recognition.start(state.track);
-      else state.recognition.start();
+      if (state.useTrack && state.track) {
+        var clone = null;
+        try { clone = state.track.clone(); } catch (e) { clone = null; }
+        if (clone && clone.readyState === "live") {
+          state.recTrack = clone;
+          rec.start(clone);
+        } else if (state.track.readyState === "live") {
+          rec.start(state.track);
+        } else {
+          throw new Error("audio-track-ended");
+        }
+      } else {
+        rec.start();
+      }
     } catch (e) {
-      if (e && e.name === "InvalidStateError") return; // already running
-      // Older browser: start(track) unsupported.
-      if (state.source === "mic") {
-        try { state.recognition.start(); return; } catch (e2) {}
+      cleanupRecTrack();
+      state.recognition = null;
+      if (e && e.name === "InvalidStateError") {
+        // A fresh instance should never hit this; retry shortly with
+        // another one instead of assuming it is running and freezing.
+        state.restarting = true;
+        setStatus("Reconnecting…", true);
+        clearTimeout(state.restartTimer);
+        state.restartTimer = setTimeout(function(){
+          if (state.wantListening) startRecognition();
+        }, 250);
+        return;
+      }
+      if (state.useTrack && state.source === "mic") {
+        // Older browser: start(track) unsupported. Plain start() uses the
+        // default microphone directly; stay in that mode for restarts.
+        state.useTrack = false;
+        startRecognition();
+        return;
       }
       state.fatal = true;
       showMsg("This browser can’t transcribe shared audio directly (desktop Chrome/Edge 135+ can). Switch to microphone mode and play the video out loud instead.");
@@ -809,9 +947,23 @@
       return stream;
     }
     if (state.source === "mic") {
-      return navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true }
+      var micStream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: false, noiseSuppression: false, autoGainControl: false,
+          channelCount: { ideal: 1 },
+          advanced: [
+            { googEchoCancellation: false },
+            { googNoiseSuppression: false },
+            { googAutoGainControl: false },
+            { googHighpassFilter: false },
+            { googTypingNoiseDetection: false }
+          ]
+        }
       });
+      var micTrack = micStream.getAudioTracks()[0];
+      var settings = (micTrack && micTrack.getSettings) ? micTrack.getSettings() : {};
+      state.micProcessingOn = !!(settings.echoCancellation || settings.noiseSuppression || settings.autoGainControl);
+      return micStream;
     }
     // file
     var video = $("file-video");
@@ -893,23 +1045,42 @@
     state.stream = stream;
     state.track = stream.getAudioTracks()[0] || null;
     state.wantListening = true;
+    state.useTrack = true;
+    state.restartCount = 0;
+    state.rapidRestarts = 0;
+    state.lastResultAt = 0;
+    state.restarting = false;
+    state.listeningSince = Date.now();
+    state.listeningLabel = state.source === "tab" ? "Listening to shared tab" :
+              state.source === "mic" ? "Listening to microphone" : "Listening to file";
     state.sessionStart = Date.now();
     clearInterval(state.timerInt);
-    state.timerInt = setInterval(function(){ elapsedEl.textContent = fmtClock(nowSec()); }, 500);
+    state.timerInt = setInterval(function(){
+      elapsedEl.textContent = fmtClock(nowSec());
+      updateDiag();
+      if (state.wantListening && !state.restarting) {
+        var quietFor = Date.now() - (state.lastResultAt || state.listeningSince);
+        setStatus(quietFor > 12000 ? "Listening — waiting for speech" : state.listeningLabel, true);
+      }
+    }, 500);
     elapsedEl.textContent = fmtClock(nowSec());
     startMeter(stream);
     startRecognition();
-    setStatus(state.source === "tab" ? "Listening to shared tab" :
-              state.source === "mic" ? "Listening to microphone" : "Listening to file", true);
+    setStatus(state.listeningLabel, true);
+    updateDiag();
     toggleBtn.textContent = "■ Stop captions";
     toggleBtn.classList.add("stop");
     renderCaption();
   }
 
   function stopAll(note){
+    var wasListening = state.wantListening;
     state.wantListening = false;
+    state.recSeq++; // any late result/end from the old session is ignored
+    state.restarting = false;
     clearTimeout(state.restartTimer);
     clearInterval(state.timerInt);
+    if (wasListening) flushInterim();
     if (state.sessionStart) {
       state.elapsedBefore = nowSec();
       state.sessionStart = 0;
@@ -918,6 +1089,7 @@
       try { state.recognition.stop(); } catch (e) {}
       state.recognition = null;
     }
+    cleanupRecTrack();
     if (state.stream) {
       state.stream.getTracks().forEach(function(t){ try { t.stop(); } catch (e) {} });
       state.stream = null; state.track = null;
@@ -929,6 +1101,7 @@
     toggleBtn.textContent = "▶ Start captions";
     toggleBtn.classList.remove("stop");
     if (note) showMsg(note, true);
+    updateDiag();
     renderCaption();
   }
 
@@ -953,12 +1126,19 @@
   });
 
   $("lang").addEventListener("change", function(){
-    if (state.wantListening && state.recognition) {
+    if (state.wantListening) {
       // Restart recogniser so the new language takes effect.
+      state.recSeq++;
+      flushInterim();
+      renderCaption();
       var rec = state.recognition;
       state.recognition = null;
-      try { rec.stop(); } catch (e) {}
-      setTimeout(function(){ if (state.wantListening) startRecognition(); }, 350);
+      cleanupRecTrack();
+      if (rec) { try { rec.stop(); } catch (e) {} }
+      state.restarting = true;
+      setStatus("Reconnecting…", true);
+      clearTimeout(state.restartTimer);
+      state.restartTimer = setTimeout(function(){ if (state.wantListening) startRecognition(); }, 150);
     }
   });
 
