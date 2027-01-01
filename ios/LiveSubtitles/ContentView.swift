@@ -588,10 +588,11 @@ private struct TranslationHost: View {
             return
         }
 
+        // `translate(batch:)` is an AsyncThrowingSequence of Response
+        // values (not Result); a failure throws out of the loop.
         var anyFailure = false
-        for await result in session.translate(batch: requests) {
-            switch result {
-            case .success(let response):
+        do {
+            for try await response in session.translate(batch: requests) {
                 let identifier = response.clientIdentifier
                 let translated = response.targetText
                 await MainActor.run {
@@ -601,12 +602,12 @@ private struct TranslationHost: View {
                         onCueTranslation(id, translated)
                     }
                 }
-            case .failure:
-                // A newer token invalidates (cancels) this task; that
-                // is not an error and must not block the pair.
-                if Task.isCancelled { return }
-                anyFailure = true
             }
+        } catch {
+            // A newer token invalidates (cancels) this task; that
+            // is not an error and must not block the pair.
+            if Task.isCancelled { return }
+            anyFailure = true
         }
         guard !Task.isCancelled else { return }
         if anyFailure {
