@@ -5,8 +5,8 @@ import UniformTypeIdentifiers
 
 struct ContentView: View {
     @StateObject private var recognizer = SpeechRecognizer()
-    @State private var language = "en-US"
-    @State private var mode: SpeechRecognizer.ListeningMode = .video
+    @State private var language = "it-IT"
+    @State private var mode: SpeechRecognizer.ListeningMode = .conversation
     @State private var captionSize: Double = 34
     @State private var showSRTExporter = false
     @State private var copied = false
@@ -14,7 +14,18 @@ struct ContentView: View {
     // Real-time translation (Apple Translation framework, iOS 18+).
     // The recognition language is the source; target defaults to
     // Traditional Chinese.
-    @State private var translationEnabled = false
+    @State private var translationEnabled = true
+    /// Two-way conversation direction. `.other` = the other person
+    /// speaks (e.g. Italiano -> 繁體中文); `.me` = Albert speaks
+    /// (繁體中文 -> Italiano, shown large for the other person).
+    @State private var direction: Direction = .other
+    @State private var isSwappingDirection = false
+
+    enum Direction {
+        case other
+        case me
+        var speakerLabel: String { self == .other ? "對方說話" : "我說話" }
+    }
     @State private var targetLanguage = "zh-TW"
     @State private var interimTranslation = ""
     @State private var interimTranslationSource = ""
@@ -62,22 +73,86 @@ struct ContentView: View {
         translationCode(for: language) == translationCode(for: targetLanguage)
     }
 
-    /// Finalised cues still waiting for a translation.
+    /// Finalised cues still waiting for a translation in the
+    /// *current* direction. Cues from the opposite direction keep
+    /// their own pair and are translated when that direction is
+    /// active again, never with the wrong source language.
     private var pendingCues: [(id: UUID, text: String)] {
         recognizer.cues
-            .filter { $0.translation == nil && !skippedCueIDs.contains($0.id) }
+            .filter {
+                $0.translation == nil && !skippedCueIDs.contains($0.id)
+                    && $0.sourceLanguage == language
+                    && $0.targetLanguage == targetLanguage
+            }
             .map { (id: $0.id, text: $0.text) }
+    }
+
+    private func languageLabel(_ id: String) -> String {
+        languages.first { $0.id == id }?.label ?? id
+    }
+
+    private var otherLanguage: String { direction == .other ? language : targetLanguage }
+    private var myLanguage: String { direction == .other ? targetLanguage : language }
+
+    private func syncCaptionContext() {
+        recognizer.configureCaptionContext(
+            source: language, target: targetLanguage,
+            speakerLabel: direction.speakerLabel)
+    }
+
+    /// Swaps conversation direction: recognition language and
+    /// translation target trade places, recognition restarts in the
+    /// new language, and the transcript (with direction markers and
+    /// existing translations) is kept. Also enables translation and
+    /// conversation listening mode, since that is the travel use.
+    private func setDirection(_ newDirection: Direction) {
+        guard newDirection != direction else {
+            if !translationEnabled { translationEnabled = true }
+            return
+        }
+        // Save any half-sentence under the old direction first.
+        recognizer.flushInterimNow()
+        let oldSource = language
+        let oldTarget = targetLanguage
+        isSwappingDirection = true
+        direction = newDirection
+        language = oldTarget
+        targetLanguage = oldSource
+        syncCaptionContext()
+        interimDebounce?.cancel()
+        lastInterimRequested = ""
+        translationStatus = nil
+        if mode != .conversation { mode = .conversation }
+        if !translationEnabled {
+            translationEnabled = true
+        } else {
+            translationToken += 1
+        }
+        DispatchQueue.main.async { isSwappingDirection = false }
     }
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 16) {
-                captionStage
-                controls
-                Divider()
-                transcriptSection
+            GeometryReader { geometry in
+                VStack(spacing: 12) {
+                    // The caption stage gets roughly the top half of
+                    // the screen when translation is on, so original
+                    // and translation are both large and readable.
+                    captionStage
+                        .frame(height: geometry.size.height * (translationEnabled ? 0.44 : 0.32))
+                    directionControls
+                    startRow
+                    ScrollView {
+                        VStack(spacing: 16) {
+                            controls
+                            Divider()
+                            transcriptSection
+                        }
+                        .padding(.bottom, 8)
+                    }
+                }
+                .padding()
             }
-            .padding()
             .navigationTitle("Live Subtitles")
             .navigationBarTitleDisplayMode(.inline)
         }
@@ -85,17 +160,19 @@ struct ContentView: View {
         .overlay { translationHost }
         .onAppear {
             recognizer.refreshAvailableInputs()
+            syncCaptionContext()
         }
         .onChange(of: language) { _, newValue in
             recognizer.setLanguage(newValue)
-            // Existing cues were recognised in the old language, so do
-            // not translate them as if they were in the new one.
-            skippedCueIDs.formUnion(recognizer.cues.map(\.id))
-            interimTranslation = ""
-            interimTranslationSource = ""
-            lastInterimRequested = ""
-            translationStatus = nil
-            if translationEnabled { translationToken += 1 }
+            syncCaptionContext()
+            if !isSwappingDirection {
+                // Manual source change: keep existing translations and
+                // the last interim translation on screen (no blanking);
+                // pending cues are filtered by their own language pair.
+                lastInterimRequested = ""
+                translationStatus = nil
+                if translationEnabled { translationToken += 1 }
+            }
         }
         .onChange(of: mode) { _, newValue in
             recognizer.setMode(newValue)
@@ -110,19 +187,23 @@ struct ContentView: View {
             }
         }
         .onChange(of: targetLanguage) { _, _ in
-            // Old translations are in the wrong language now; clear
-            // them so every cue is re-translated into the new target.
-            recognizer.clearTranslations()
-            skippedCueIDs = []
-            interimTranslation = ""
-            interimTranslationSource = ""
-            lastInterimRequested = ""
-            translationStatus = nil
-            if translationEnabled { translationToken += 1 }
+            syncCaptionContext()
+            if !isSwappingDirection {
+                // Existing cue translations belong to their own
+                // direction pair; keep them. Only new speech uses
+                // the new target.
+                lastInterimRequested = ""
+                translationStatus = nil
+                if translationEnabled { translationToken += 1 }
+            }
         }
         .onChange(of: recognizer.cues.count) { _, _ in
             // A sentence just finalised: translate it (and anything
-            // else still pending) straight away.
+            // else still pending) straight away. Keep the interim
+            // translation visible as a fallback until the final
+            // translation lands, so the stage never blanks.
+            interimDebounce?.cancel()
+            lastInterimRequested = ""
             if translationEnabled { translationToken += 1 }
         }
         .onChange(of: recognizer.interimText) { _, text in
@@ -143,25 +224,50 @@ struct ContentView: View {
         ) { _ in }
     }
 
-    /// Throttles interim translation: interim text changes several
-    /// times a second, so wait for a short pause in changes (800 ms)
-    /// and skip text that was already sent for translation.
+    /// Interim translation, tuned for long sentences: a stable
+    /// prefix (up to clause punctuation, or a chunk of a long
+    /// interim) is sent almost immediately, and otherwise interim
+    /// text is translated after only a 350 ms pause. The previous
+    /// translation stays on screen until the new one arrives, so
+    /// the stage never blanks mid-sentence.
     private func scheduleInterimTranslation(for text: String) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty {
-            interimTranslation = ""
-            interimTranslationSource = ""
-            return
-        }
-        guard translationEnabled, !sameLanguage, trimmed != lastInterimRequested else { return }
+        guard !trimmed.isEmpty else { return }
+        guard translationEnabled, !sameLanguage else { return }
+
+        let stable = stablePrefix(of: trimmed)
+        let urgent = stable.count >= 12 && stable != lastInterimRequested
+            && stable.count - lastInterimRequested.count >= 6
+        let requestText = urgent ? stable : trimmed
+        guard requestText != lastInterimRequested else { return }
+
         interimDebounce?.cancel()
+        let delay: UInt64 = urgent ? 120_000_000 : 350_000_000
         interimDebounce = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 800_000_000)
+            try? await Task.sleep(nanoseconds: delay)
             guard !Task.isCancelled else { return }
-            lastInterimRequested = recognizer.interimText
-                .trimmingCharacters(in: .whitespacesAndNewlines)
+            lastInterimRequested = requestText
             translationToken += 1
         }
+    }
+
+    /// The part of a growing interim sentence that is unlikely to
+    /// change: everything up to the last clause punctuation, or a
+    /// word-boundary chunk once the sentence gets long.
+    private func stablePrefix(of text: String) -> String {
+        let punctuation: Set<Character> = [".", ",", ";", ":", "!", "?",
+                                           "。", "，", "；", "：", "！", "？"]
+        if let index = text.lastIndex(where: { punctuation.contains($0) }),
+           text.distance(from: text.startIndex, to: index) >= 10 {
+            return String(text[...index])
+        }
+        let limit = text.contains(" ") ? 48 : 24
+        guard text.count > limit else { return "" }
+        let head = String(text.prefix(limit))
+        if let space = head.lastIndex(of: " ") {
+            return String(head[..<space])
+        }
+        return head
     }
 
     @ViewBuilder
@@ -172,7 +278,7 @@ struct ContentView: View {
                 targetCode: translationCode(for: targetLanguage),
                 token: translationToken,
                 pendingCues: pendingCues,
-                interimText: recognizer.interimText,
+                interimText: lastInterimRequested,
                 onCueTranslation: { id, text in
                     recognizer.setTranslation(text, for: id)
                 },
@@ -186,63 +292,146 @@ struct ContentView: View {
         }
     }
 
-    // MARK: - Caption stage (latest 1-2 rolling lines)
+    // MARK: - Caption stage (large original + translation)
 
     private var captionStage: some View {
         let showingInterim = !recognizer.interimText.isEmpty
         let sourceText = showingInterim ? recognizer.interimText : (recognizer.cues.last?.text ?? "")
-        let lines = CaptionText.latestLines(sourceText)
 
-        // Translation shown under the original. For interim text, only
-        // show a translation whose source is a prefix of what is on
-        // screen now, so a stale translation never sits under new text.
+        // Translation under the original. While a newer translation
+        // is still being computed, the previous one stays visible
+        // instead of blanking; a finalised cue falls back to the
+        // interim translation until its own translation lands.
         let translationText: String = {
             guard translationEnabled, !sameLanguage else { return "" }
-            if showingInterim {
-                guard !interimTranslationSource.isEmpty,
-                      recognizer.interimText.hasPrefix(interimTranslationSource)
-                else { return "" }
-                return interimTranslation
-            }
-            return recognizer.cues.last?.translation ?? ""
+            if showingInterim { return interimTranslation }
+            return recognizer.cues.last?.translation ?? interimTranslation
         }()
-        let translationLines = CaptionText.latestLines(translationText)
+        // When Albert is speaking, the translation is what he shows
+        // the other person, so it is the largest text on screen.
+        let translationSize = direction == .me
+            ? captionSize * 1.05
+            : max(20, captionSize * 0.92)
 
         return ZStack {
             RoundedRectangle(cornerRadius: 16)
                 .fill(Color.black)
-            if lines.isEmpty {
+            if sourceText.isEmpty {
                 Text(recognizer.isListening ? "等待語音…"
                      : (mode == .conversation ? "按「開始」後開始對話" : "按「開始」後播放影片"))
                     .font(.system(size: 20))
                     .foregroundStyle(.gray)
             } else {
-                VStack(spacing: 6) {
-                    ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-                        Text(line)
-                            .font(.system(size: captionSize, weight: .semibold))
-                            // Interim (not yet finalised) text is shown in yellow
-                            // italic so it is visually distinct from final text.
-                            .italic(showingInterim)
-                            .foregroundStyle(showingInterim ? Color.yellow : Color.white)
-                            .multilineTextAlignment(.center)
-                    }
-                    if !translationLines.isEmpty {
-                        ForEach(Array(translationLines.enumerated()), id: \.offset) { _, line in
-                            Text(line)
-                                .font(.system(size: max(16, captionSize * 0.62), weight: .medium))
-                                .foregroundStyle(Color.cyan)
-                                .multilineTextAlignment(.center)
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text(direction.speakerLabel + " · " + languageLabel(language))
+                                .font(.caption.bold())
+                                .foregroundStyle(.gray)
+                            Text(sourceText)
+                                .font(.system(size: captionSize, weight: .semibold))
+                                .italic(showingInterim)
+                                .foregroundStyle(showingInterim ? Color.yellow : Color.white)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            if !translationText.isEmpty {
+                                Divider().background(Color.gray.opacity(0.5))
+                                Text("翻譯 · " + languageLabel(targetLanguage))
+                                    .font(.caption.bold())
+                                    .foregroundStyle(.gray)
+                                Text(translationText)
+                                    .font(.system(size: translationSize, weight: .semibold))
+                                    .foregroundStyle(Color.cyan)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            Color.clear.frame(height: 1).id("captionBottom")
                         }
+                        .padding()
+                    }
+                    .onChange(of: sourceText) { _, _ in
+                        proxy.scrollTo("captionBottom", anchor: .bottom)
+                    }
+                    .onChange(of: translationText) { _, _ in
+                        proxy.scrollTo("captionBottom", anchor: .bottom)
                     }
                 }
-                .padding()
             }
         }
-        .frame(maxWidth: .infinity)
-        .frame(height: translationEnabled ? 250 : 190)
-        .animation(.easeInOut(duration: 0.15), value: lines)
-        .animation(.easeInOut(duration: 0.15), value: translationLines)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    // MARK: - Two-way direction controls
+
+    private var directionControls: some View {
+        HStack(spacing: 12) {
+            directionButton(
+                title: "對方說話",
+                subtitle: "\(languageLabel(otherLanguage)) → \(languageLabel(myLanguage))",
+                systemImage: "person.wave.2.fill",
+                selected: direction == .other
+            ) { setDirection(.other) }
+
+            Button {
+                setDirection(direction == .other ? .me : .other)
+            } label: {
+                Image(systemName: "arrow.left.arrow.right")
+                    .font(.title3.bold())
+                    .padding(10)
+            }
+            .buttonStyle(.bordered)
+            .accessibilityLabel("交換說話方向")
+
+            directionButton(
+                title: "我說話",
+                subtitle: "\(languageLabel(myLanguage)) → \(languageLabel(otherLanguage))",
+                systemImage: "mic.fill",
+                selected: direction == .me
+            ) { setDirection(.me) }
+        }
+    }
+
+    private func directionButton(title: String, subtitle: String,
+                                 systemImage: String, selected: Bool,
+                                 action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 2) {
+                Label(title, systemImage: systemImage)
+                    .font(.headline)
+                Text(subtitle)
+                    .font(.caption)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 8)
+        }
+        .buttonStyle(.borderedProminent)
+        .tint(selected ? .accentColor : Color.secondary.opacity(0.35))
+    }
+
+    private var startRow: some View {
+        HStack(spacing: 12) {
+            Button {
+                if recognizer.isListening {
+                    recognizer.stop()
+                } else {
+                    syncCaptionContext()
+                    recognizer.start()
+                }
+            } label: {
+                Label(recognizer.isListening ? "停止" : "開始",
+                      systemImage: recognizer.isListening ? "stop.fill" : "play.fill")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 6)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(recognizer.isListening ? .red : .accentColor)
+
+            Picker("語言", selection: $language) {
+                ForEach(languages, id: \.id) { option in
+                    Text(option.label).tag(option.id)
+                }
+            }
+            .pickerStyle(.menu)
+        }
     }
 
     // MARK: - Controls
@@ -256,31 +445,6 @@ struct ContentView: View {
                 Text("對話").tag(SpeechRecognizer.ListeningMode.conversation)
             }
             .pickerStyle(.segmented)
-
-            HStack(spacing: 12) {
-                Button {
-                    if recognizer.isListening {
-                        recognizer.stop()
-                    } else {
-                        recognizer.start()
-                    }
-                } label: {
-                    Label(recognizer.isListening ? "停止" : "開始",
-                          systemImage: recognizer.isListening ? "stop.fill" : "play.fill")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 6)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(recognizer.isListening ? .red : .accentColor)
-
-                Picker("語言", selection: $language) {
-                    ForEach(languages, id: \.id) { option in
-                        Text(option.label).tag(option.id)
-                    }
-                }
-                .pickerStyle(.menu)
-            }
 
             // Real-time translation toggle and target language.
             Toggle("即時翻譯", isOn: $translationEnabled)
@@ -457,40 +621,36 @@ struct ContentView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Spacer()
             } else {
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 8) {
-                            ForEach(recognizer.cues) { cue in
-                                HStack(alignment: .top, spacing: 8) {
-                                    Text(cue.startLabel)
-                                        .font(.caption.monospacedDigit())
+                LazyVStack(alignment: .leading, spacing: 8) {
+                    ForEach(recognizer.cues) { cue in
+                        HStack(alignment: .top, spacing: 8) {
+                            Text(cue.startLabel)
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                            VStack(alignment: .leading, spacing: 2) {
+                                if !cue.speakerLabel.isEmpty {
+                                    Text(cue.speakerLabel)
+                                        .font(.caption.bold())
                                         .foregroundStyle(.secondary)
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(cue.text)
-                                            .font(.body)
-                                            .textSelection(.enabled)
-                                        if let translation = cue.translation {
-                                            Text(translation)
-                                                .font(.subheadline)
-                                                .foregroundStyle(.secondary)
-                                                .textSelection(.enabled)
-                                        }
-                                    }
-                                    Spacer()
                                 }
-                                .id(cue.id)
+                                Text(cue.text)
+                                    .font(.body)
+                                    .textSelection(.enabled)
+                                if let translation = cue.translation {
+                                    Text(translation)
+                                        .font(.subheadline)
+                                        .foregroundStyle(.secondary)
+                                        .textSelection(.enabled)
+                                }
                             }
+                            // (no spacer: transcript lives in the outer scroll view)
                         }
-                    }
-                    .onChange(of: recognizer.cues.count) { _, _ in
-                        if let last = recognizer.cues.last {
-                            withAnimation { proxy.scrollTo(last.id, anchor: .bottom) }
-                        }
+                        .id(cue.id)
                     }
                 }
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
     }
 }
 

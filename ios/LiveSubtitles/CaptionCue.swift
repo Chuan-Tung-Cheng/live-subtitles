@@ -11,6 +11,12 @@ struct CaptionCue: Identifiable, Equatable {
     /// Translation of `text`, filled in asynchronously when real-time
     /// translation is on; nil until it arrives (or if it is off).
     var translation: String?
+    /// Direction context captured when the cue was recognised, so a
+    /// two-way conversation keeps each sentence's own source/target
+    /// pair even after the user swaps direction.
+    var sourceLanguage: String = ""
+    var targetLanguage: String = ""
+    var speakerLabel: String = ""
 
     /// "00:01:23" style timestamp for the on-screen transcript.
     var startLabel: String { CaptionCue.clock(start) }
@@ -85,7 +91,8 @@ enum CaptionText {
 enum TranscriptExporter {
     static func plainText(cues: [CaptionCue]) -> String {
         cues.map { cue in
-            var entry = "[\(cue.startLabel)] \(cue.text)"
+            let direction = cue.speakerLabel.isEmpty ? "" : " \(cue.speakerLabel)"
+            var entry = "[\(cue.startLabel)]\(direction) \(cue.text)"
             if let translation = cue.translation {
                 entry += "\n    ↳ \(translation)"
             }
@@ -96,12 +103,11 @@ enum TranscriptExporter {
 
     static func srt(cues: [CaptionCue]) -> String {
         cues.enumerated().map { index, cue in
-            // Each language is capped at two lines, so a bilingual
-            // cue is at most four lines (original first, then the
-            // translation); untranslated cues stay at two.
-            var lines = Array(CaptionText.chunk(cue.text).prefix(2))
+            // Keep the full sentence in both languages; long speech
+            // must not be truncated in the export.
+            var lines = CaptionText.chunk(cue.text)
             if let translation = cue.translation {
-                lines += CaptionText.chunk(translation).prefix(2)
+                lines += CaptionText.chunk(translation)
             }
             let body = lines.joined(separator: "\n")
             let end = max(cue.end, cue.start + 0.5)
