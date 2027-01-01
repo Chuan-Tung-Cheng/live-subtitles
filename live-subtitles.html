@@ -66,6 +66,23 @@
   .source[aria-pressed="true"] svg{color:var(--accent-ink)}
   .source:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible{outline:3px solid var(--accent); outline-offset:2px}
 
+  /* microphone listening mode: video (speaker) vs conversation (far voice) */
+  .mic-modes{margin-top:14px}
+  .mic-modes[hidden]{display:none}
+  .mic-modes-label{margin:0 0 8px; font-size:.9rem; font-weight:700}
+  .mode-grid{display:grid; grid-template-columns:1fr 1fr; gap:8px}
+  @media (max-width:380px){ .mode-grid{grid-template-columns:1fr} }
+  .mode{
+    text-align:left; background:transparent; color:var(--ink);
+    border:1.5px solid var(--line); border-radius:12px; padding:10px 12px;
+    cursor:pointer; font:inherit;
+  }
+  .mode b{display:block; font-size:1rem}
+  .mode span{display:block; color:var(--muted); font-size:.84rem; line-height:1.4; margin-top:2px}
+  .mode[aria-pressed="true"]{border-color:var(--accent); background:var(--accent-soft)}
+  .mode:disabled{opacity:.55; cursor:wait}
+  .mode-hint{margin:8px 0 0; color:var(--muted); font-size:.88rem; line-height:1.45}
+
   .steps{margin:14px 0 0; padding-left:1.25rem; color:var(--muted); font-size:.92rem}
   .steps li{margin:4px 0}
   .steps b{color:var(--ink)}
@@ -109,6 +126,13 @@
   .slider-row input[type="range"]{flex:1; accent-color:var(--accent); min-height:2.25rem}
   .slider-row output{font-family:"IBM Plex Mono",monospace; font-size:.85rem; color:var(--muted); min-width:3.2em; text-align:right}
 
+  /* real-time translation controls */
+  .translate-box{margin-top:16px; border:1.5px solid var(--line); border-radius:12px; padding:12px 14px}
+  .translate-toggle{display:flex; gap:10px; align-items:center; font-weight:700; cursor:pointer; min-height:2.25rem}
+  .translate-toggle input{width:20px; height:20px; accent-color:var(--accent); flex:0 0 auto}
+  .translate-hint{margin:8px 0 0; color:var(--muted); font-size:.88rem; line-height:1.45}
+  .translate-hint:empty{display:none}
+
   .filebox{margin-top:14px}
   .filebox[hidden]{display:none}
   .filebox input[type="file"]{width:100%; font:inherit; font-size:.92rem; color:var(--muted)}
@@ -146,11 +170,16 @@
   .ghost[hidden]{display:none}
 
   /* Fixed two-line subtitle area: captions replace/roll within it instead
-     of growing downward like an article, so the stage never changes height. */
+     of growing downward like an article, so the stage never changes height.
+     With translation on, room for up to two smaller translated lines is
+     reserved underneath as well. */
   .caption-box{
     margin-top:auto; text-align:center; padding:10px 4px 2px;
-    height:calc(var(--caption-size) * 1.32 * 2 + 12px);
+    min-height:calc(var(--caption-size) * 1.32 * 2 + 12px);
     display:flex; align-items:flex-end; justify-content:center;
+  }
+  .stage.translating .caption-box{
+    min-height:calc(var(--caption-size) * 1.32 * 2 + var(--caption-size) * .58 * 1.35 * 2 + 20px);
   }
   .stage:fullscreen .caption-box{margin-bottom:4vh}
   .caption-live{
@@ -160,6 +189,11 @@
   .caption-live .cap-line{display:block; white-space:nowrap}
   .caption-live .interim{color:#e8d9ae; font-weight:400; font-style:italic}
   .caption-live .placeholder{color:#8a7f63; font-weight:400; font-size:.62em; line-height:1.5; display:block; text-wrap:balance}
+  .caption-live .cap-translated{
+    display:block; font-size:.58em; line-height:1.35; font-weight:400;
+    color:#e8d9ae; margin-top:.18em; text-wrap:balance; overflow-wrap:anywhere;
+  }
+  .caption-live .cap-translated.interim-trans{font-style:italic; opacity:.85}
   .stage-msg{margin:14px 0 0; text-align:center; color:#f0c9c4; font-size:.95rem}
   .stage-msg[hidden]{display:none}
   .stage-msg.info{color:var(--stage-dim)}
@@ -185,6 +219,8 @@
   .line:last-child{border-bottom:none}
   .line time{font-family:"IBM Plex Mono",monospace; font-size:.82rem; color:var(--accent-ink); padding-top:3px; flex:0 0 auto}
   .line p{margin:0; overflow-wrap:anywhere}
+  .line .line-translation{display:block; color:var(--muted); font-size:.94em; margin-top:2px}
+  .line .line-translation[hidden]{display:none}
   .toast{font-size:.9rem; color:var(--good); min-height:1.4em; margin:8px 0 0}
 
   details.limits{margin-top:18px}
@@ -235,6 +271,26 @@
           </button>
         </div>
 
+        <div class="mic-modes" id="mic-modes" hidden>
+          <p class="mic-modes-label" id="mic-modes-label">麥克風聆聽模式</p>
+          <div class="mode-grid" role="group" aria-labelledby="mic-modes-label">
+            <button type="button" class="mode" id="mode-video" aria-pressed="true">
+              <b>影片模式</b><span>聽喇叭播放的影片聲音，音訊處理全關</span>
+            </button>
+            <button type="button" class="mode" id="mode-conversation" aria-pressed="false">
+              <b>對話模式</b><span>跟真人講話用，放大較遠的人聲、減少背景噪音</span>
+            </button>
+          </div>
+          <p class="mode-hint" id="mode-hint">跟店員溝通、對方聲音太遠聽不到時，切到對話模式。手機拿在手上、麥克風孔朝向對方，距離一公尺內效果最好。</p>
+
+          <label class="field" for="mic-device">麥克風裝置
+            <select id="mic-device">
+              <option value="" selected>系統預設麥克風</option>
+            </select>
+          </label>
+          <p class="mode-hint" id="mic-device-hint">外接麥克風（耳機麥、USB 麥）接上後會出現在清單裡；第一次按 Start 允許麥克風後，才會顯示裝置名稱。聆聽中切換裝置會立即生效。</p>
+        </div>
+
         <ol class="steps" id="steps"></ol>
         <div class="warn" id="src-warn" hidden></div>
 
@@ -255,8 +311,31 @@
             <option value="es-ES">Español</option>
             <option value="fr-FR">Français</option>
             <option value="de-DE">Deutsch</option>
+            <option value="it-IT">Italiano</option>
           </select>
         </label>
+
+        <div class="translate-box">
+          <label class="translate-toggle" for="translate-on">
+            <input type="checkbox" id="translate-on">
+            <span>即時翻譯 · Translate captions</span>
+          </label>
+          <label class="field" for="translate-lang" style="margin-top:10px">Translate into
+            <select id="translate-lang">
+              <option value="zh-TW" selected>繁體中文（台灣）</option>
+              <option value="en">English</option>
+              <option value="zh-CN">简体中文</option>
+              <option value="ko-KR">한국어</option>
+              <option value="ja-JP">日本語</option>
+              <option value="es-ES">Español</option>
+              <option value="fr-FR">Français</option>
+              <option value="de-DE">Deutsch</option>
+              <option value="it-IT">Italiano</option>
+            </select>
+          </label>
+          <p class="translate-hint">Shows a translation under each caption — for example spoken Italiano → 繁體中文. Translation runs on this device when Chrome supports it; otherwise caption text (not audio) is sent to a free online translation service.</p>
+          <p class="translate-hint" id="translate-status" role="status"></p>
+        </div>
 
         <label class="field" for="size">Caption size</label>
         <div class="slider-row">
@@ -271,8 +350,9 @@
           <ul>
             <li><b>Tab captions need desktop Chrome or Edge</b> (version 135 or newer) — that’s what lets a page transcribe another tab’s audio. On a phone, use microphone mode.</li>
             <li><b>Inside an app’s embedded view</b> (like Muse’s), Chrome blocks tab sharing and the microphone before any picker appears. Use the yellow box at the top to download the standalone file and open it in Chrome. (A tab opened from inside the frame inherits the same blocks, so its buttons may not respond.)</li>
-            <li><b>Netflix and similar apps:</b> if it plays in a Chrome tab, try tab mode. If the app blocks capture or you’re watching on a TV, microphone mode still works — turn the volume up and keep this device nearby. Microphone mode asks Chrome to leave the speaker sound unprocessed (echo cancellation and noise suppression can erase played-back speech) and restarts recognition automatically after pauses, keeping any half-heard phrase instead of dropping it.</li>
+            <li><b>Netflix and similar apps:</b> if it plays in a Chrome tab, try tab mode. If the app blocks capture or you’re watching on a TV, microphone mode still works — turn the volume up and keep this device nearby. In 影片模式 the microphone leaves speaker sound unprocessed (echo cancellation and noise suppression can erase played-back speech); switch to 對話模式 for talking with a real person, where auto gain and noise suppression are turned on to lift a voice across a counter. Recognition restarts automatically after pauses, keeping any half-heard phrase instead of dropping it.</li>
             <li><b>Nothing is recorded or saved.</b> The transcript lives only in this tab until you copy or download it. Depending on your browser, speech recognition may send audio to Google or Apple to transcribe.</li>
+            <li><b>Translation is optional and off until you turn it on.</b> When Chrome’s built-in translator supports the language pair, translation happens on this device and caption text stays here. Otherwise caption text (not audio) is sent to a free online translation service, which can rate-limit heavy use — captions themselves keep going either way. The transcript and the .srt file put the translation on the line under the original.</li>
             <li>Captions run a second or two behind the speech, and names or fast overlapping talk can come out wrong. Treat them as a reading aid, not a perfect transcript.</li>
           </ul>
         </div>
@@ -339,7 +419,20 @@
     useTrack: true, recTrack: null, meterTrack: null,
     restartCount: 0, rapidRestarts: 0, lastResultAt: 0,
     listeningSince: 0, listeningLabel: "Listening", restarting: false,
+    micMode: "video",         // video (speaker) | conversation (far voice)
+    micDeviceId: "",          // "" = system default microphone
+    micDeviceLabel: "",
+    modeSwitchSeq: 0,
     micProcessingOn: false,
+    translateOn: false, translateTarget: "zh-TW",
+    segSeq: 0, transEpoch: 0, transPending: 0,
+    transQueue: Promise.resolve(), transCache: {}, transCacheKeys: [],
+    liveTransFinal: "", liveTransFinalSeg: 0,
+    liveTransInterim: "", liveTransInterimFor: "",
+    interimTransTimer: 0, interimTransAt: 0, interimTransSeq: 0,
+    chromeTranslator: null, chromeTranslatorPair: "",
+    chromeTranslatorPromise: null, chromeUnavailablePair: "",
+    transDownloading: false, transCooldownUntil: 0,
     pipWindow: null, pipLive: null,
     fileUrl: null
   };
@@ -400,6 +493,31 @@
       else if (wrap) wrap.insertBefore(sc, wrap.firstChild);
       else clone.querySelector("body").insertBefore(sc, clone.querySelector("body").firstChild);
     }
+    /* Reset the listening mode to the 影片 default so the copy's pressed
+       state matches the script's initial state. */
+    var mv = clone.querySelector("#mode-video");
+    if (mv) { mv.setAttribute("aria-pressed", "true"); mv.disabled = false; }
+    var mc = clone.querySelector("#mode-conversation");
+    if (mc) { mc.setAttribute("aria-pressed", "false"); mc.disabled = false; }
+    var mm = clone.querySelector("#mic-modes");
+    if (mm) mm.hidden = true;
+    /* Device ids/labels from this machine are meaningless (and stale) in
+       the downloaded copy; it re-enumerates after permission there. */
+    var md = clone.querySelector("#mic-device");
+    if (md) { md.innerHTML = '<option value="" selected>系統預設麥克風</option>'; md.disabled = false; }
+    /* Translation starts off in the copy (it can send caption text to an
+       online service, so it is opt-in per copy); target back to 繁體中文. */
+    var ton = clone.querySelector("#translate-on");
+    if (ton) ton.removeAttribute("checked");
+    var tlang = clone.querySelector("#translate-lang");
+    if (tlang) Array.prototype.forEach.call(tlang.options, function(o){
+      if (o.value === "zh-TW") o.setAttribute("selected", "");
+      else o.removeAttribute("selected");
+    });
+    var tstat = clone.querySelector("#translate-status");
+    if (tstat) tstat.textContent = "";
+    var stg = clone.querySelector("#stage");
+    if (stg) stg.classList.remove("translating");
     var tg = clone.querySelector("#toggle-btn");
     if (tg) { tg.disabled = false; tg.classList.remove("stop"); tg.textContent = "▶ Start captions"; }
     var st = clone.querySelector("#status-text");
@@ -446,10 +564,10 @@
       "Switch back to the video tab and press play. Keep this tab open; use <b>Pop out captions</b> to float them over the video."
     ],
     mic: [
-      "Play the video <b>out loud</b> — TV, phone, or this device’s speakers. Headphones won’t work; the microphone needs to hear it.",
-      "Press <b>Start captions</b> and allow microphone access.",
-      "Keep this device near the sound and the room fairly quiet for the clearest captions.",
-      "Captions restart automatically after pauses. If they still arrive in fragments, turn the speaker up and move closer — or, if the video is in Chrome, tab mode hears it directly and is far more reliable."
+      "Pick a listening mode above: <b>影片模式</b> for a video playing out loud, <b>對話模式</b> for talking with a real person (it amplifies a voice that’s further away).",
+      "Press <b>Start captions</b> and allow microphone access. For video, play it <b>out loud</b> — headphones won’t work; the microphone needs to hear it.",
+      "Keep this device near the sound, microphone pointing at the speaker or the other person, for the clearest captions. You can switch mode mid-conversation; captions keep going.",
+      "Captions restart automatically after pauses. If they still arrive in fragments, move closer — or, if the video is in Chrome, tab mode hears it directly and is far more reliable."
     ],
     file: [
       "Choose a <b>video or audio file</b> below.",
@@ -466,6 +584,8 @@
     });
     stepsEl.innerHTML = STEPS[src].map(function(t){ return "<li>" + t + "</li>"; }).join("");
     $("filebox").hidden = src !== "file";
+    $("mic-modes").hidden = src !== "mic";
+    if (src === "mic") refreshMicDevices();
     updateWarn();
   }
 
@@ -614,9 +734,12 @@
 
   function renderCaption(){
     var lines = displayLines(captionCapacity(liveEl, captionFontPx()));
+    var transHtml = lines.length ? liveTranslationHtml() : "";
     var html;
     if (lines.length) {
-      html = lines.map(lineHtml).join("");
+      html = lines.map(lineHtml).join("") + transHtml;
+    } else if (state.wantListening && state.source === "mic" && state.micMode === "conversation") {
+      html = '<span class="placeholder">聆聽中…<br>對方說話時，字幕會出現在這裡。</span>';
     } else if (state.wantListening) {
       html = '<span class="placeholder">Listening…<br>Play the video; captions appear here.</span>';
     } else {
@@ -627,7 +750,7 @@
       var pipFont = Math.min(34, captionFontPx());
       state.pipLive.style.fontSize = pipFont + "px";
       var pipLines = displayLines(captionCapacity(state.pipLive, pipFont));
-      state.pipLive.innerHTML = pipLines.length ? pipLines.map(lineHtml).join("") : html;
+      state.pipLive.innerHTML = pipLines.length ? pipLines.map(lineHtml).join("") + transHtml : html;
     }
   }
 
@@ -673,8 +796,10 @@
       var share = totalChars ? cueTexts[i].length / totalChars : 1 / cues.length;
       var dur = Math.max(0.8, (end - start) * share);
       var seg = {
+        id: ++state.segSeq,
         start: cursor, end: cursor + dur,
-        text: cueTexts[i], lines: cueLines.map(lineText)
+        text: cueTexts[i], lines: cueLines.map(lineText),
+        translation: "", translationTarget: "", transEl: null
       };
       cursor = seg.end;
       state.segments.push(seg);
@@ -684,10 +809,371 @@
       time.textContent = fmtClock(seg.start);
       var p = document.createElement("p");
       p.textContent = seg.text;
+      var trans = document.createElement("span");
+      trans.className = "line-translation";
+      trans.hidden = true;
+      p.appendChild(trans);
+      seg.transEl = trans;
       row.appendChild(time); row.appendChild(p);
       transcriptEl.appendChild(row);
+      queueSegmentTranslation(seg);
     });
     transcriptEl.scrollTop = transcriptEl.scrollHeight;
+  }
+
+  /* ---------- real-time translation ----------
+     Optional, off until turned on. Finished caption cues are translated
+     promptly (serial queue, so lines land in order); the in-progress
+     interim phrase is translated at most about every two seconds and the
+     previous translation stays on screen until the new one arrives, so it
+     does not flicker or burn quota on every half-heard word.
+
+     Engine, in order:
+       1. Chrome's built-in Translator API (desktop Chrome 138+) when it
+          supports the pair — on-device, private, no quota. The language
+          pack may need a one-time download, which Chrome only allows from
+          a user gesture, so prepareTranslation() is called from the
+          toggle / language-change / Start handlers.
+       2. A free keyless online endpoint (Google Translate's public
+          translate_a/single endpoint, CORS-open) while the on-device
+          pack downloads or where the API is unavailable, with MyMemory's
+          free API as a last resort. These are unofficial/free tiers and
+          can rate-limit; failures only pause translation, never captions.
+     Caption text (not audio) leaves the device only on the online path,
+     which the UI hint and status line say out loud. */
+  function baseLang(code){ return (code || "").split("-")[0].toLowerCase(); }
+  function isSameLanguage(src, tgt){
+    if (src === tgt) return true;
+    if (baseLang(src) !== baseLang(tgt)) return false;
+    /* en-GB -> English is the same language; zh-TW -> zh-CN is a script
+       conversion worth doing, so it still counts as translation. */
+    return baseLang(src) !== "zh";
+  }
+  function chromeLang(code){
+    if (code === "zh-TW") return "zh-Hant";
+    if (code === "zh-CN") return "zh";
+    return baseLang(code);
+  }
+  function onlineLang(code){
+    return (code === "zh-TW" || code === "zh-CN") ? code : baseLang(code);
+  }
+  function translationPair(){
+    return { source: $("lang").value, target: state.translateTarget };
+  }
+  function translationActive(){
+    if (!state.translateOn) return false;
+    var p = translationPair();
+    return !isSameLanguage(p.source, p.target);
+  }
+  function setTransStatus(text){
+    var el = $("translate-status");
+    if (el) el.textContent = text || "";
+  }
+  function chromePairKey(p){ return chromeLang(p.source) + ">" + chromeLang(p.target); }
+  function refreshTransStatus(){
+    if (!state.translateOn) { setTransStatus(""); return; }
+    var p = translationPair();
+    if (isSameLanguage(p.source, p.target)) {
+      setTransStatus("Spoken and target language are the same, so translation is paused — pick a different target to translate.");
+    } else if (state.transDownloading) {
+      /* keep the download-progress message prepareTranslation() is showing */
+    } else if (state.chromeTranslator && state.chromeTranslatorPair === chromePairKey(p)) {
+      setTransStatus("Translating on this device with Chrome’s built-in translator — caption text stays on the device.");
+    } else {
+      setTransStatus("Translating online: caption text (not audio) is sent to a free translation service. It can rate-limit heavy use; captions keep going regardless.");
+    }
+  }
+  function handleTransError(e){
+    if (e && e.rateLimited) {
+      setTransStatus("Translation service rate limit reached — captions keep going without translation for a bit, and it retries automatically.");
+    } else {
+      setTransStatus("Translation couldn’t be reached just now — captions keep going, and translation retries on the next line.");
+    }
+  }
+
+  /* Warm up the on-device translator for the current pair if Chrome has
+     one. Safe to call often; a no-op once ready or known unavailable.
+     Never throws and never blocks captions. */
+  function prepareTranslation(){
+    if (!translationActive()) { refreshTransStatus(); return Promise.resolve(null); }
+    var p = translationPair();
+    var key = chromePairKey(p);
+    if (state.chromeTranslator && state.chromeTranslatorPair === key) {
+      refreshTransStatus();
+      return Promise.resolve(state.chromeTranslator);
+    }
+    if (!window.Translator || state.chromeUnavailablePair === key) {
+      refreshTransStatus();
+      return Promise.resolve(null);
+    }
+    if (state.chromeTranslatorPromise && state.chromeTranslatorPair === key) {
+      return state.chromeTranslatorPromise;
+    }
+    if (state.chromeTranslator) {
+      try { if (state.chromeTranslator.destroy) state.chromeTranslator.destroy(); } catch (e) {}
+      state.chromeTranslator = null;
+    }
+    state.chromeTranslatorPair = key;
+    var opts = { sourceLanguage: chromeLang(p.source), targetLanguage: chromeLang(p.target) };
+    state.chromeTranslatorPromise = (async function(){
+      try {
+        var avail = await window.Translator.availability(opts);
+        if (avail === "unavailable") {
+          state.chromeUnavailablePair = key;
+          refreshTransStatus();
+          return null;
+        }
+        if (avail !== "available") {
+          state.transDownloading = true;
+          setTransStatus("Downloading Chrome’s on-device language pack… online translation is used meanwhile (caption text is sent to a free translation service until it’s ready).");
+        }
+        var createOpts = {
+          sourceLanguage: opts.sourceLanguage,
+          targetLanguage: opts.targetLanguage,
+          monitor: function(m){
+            m.addEventListener("downloadprogress", function(e){
+              if (state.chromeTranslatorPair === key) {
+                setTransStatus("Downloading Chrome’s on-device language pack… " +
+                  Math.round((e.loaded || 0) * 100) + "% — online translation meanwhile.");
+              }
+            });
+          }
+        };
+        var tr = await window.Translator.create(createOpts);
+        state.transDownloading = false;
+        if (state.chromeTranslatorPair === key) {
+          state.chromeTranslator = tr;
+          refreshTransStatus();
+        } else if (tr.destroy) {
+          try { tr.destroy(); } catch (e) {}
+        }
+        return tr;
+      } catch (e) {
+        state.transDownloading = false;
+        /* NotAllowedError: the pack needs downloading but this call had no
+           user gesture. Forget the attempt so the next toggle/Start press
+           retries; online translation covers the gap. */
+        if (e && e.name === "NotAllowedError") state.chromeTranslatorPromise = null;
+        else state.chromeUnavailablePair = key;
+        refreshTransStatus();
+        return null;
+      }
+    })();
+    return state.chromeTranslatorPromise;
+  }
+
+  function fetchWithTimeout(url, ms){
+    if (!window.AbortController) return fetch(url);
+    var ctrl = new AbortController();
+    var timer = setTimeout(function(){ ctrl.abort(); }, ms || 8000);
+    return fetch(url, { signal: ctrl.signal }).then(function(res){
+      clearTimeout(timer);
+      return res;
+    }, function(err){
+      clearTimeout(timer);
+      throw err;
+    });
+  }
+  function rateLimitError(){
+    var e = new Error("translation-rate-limited");
+    e.rateLimited = true;
+    return e;
+  }
+  async function translateOnlineGoogle(text, source, target){
+    var url = "https://translate.googleapis.com/translate_a/single?client=gtx" +
+      "&sl=" + encodeURIComponent(onlineLang(source)) +
+      "&tl=" + encodeURIComponent(onlineLang(target)) +
+      "&dt=t&q=" + encodeURIComponent(text);
+    var res = await fetchWithTimeout(url, 8000);
+    if (res.status === 429) throw rateLimitError();
+    if (!res.ok) throw new Error("translate-http-" + res.status);
+    var data = await res.json();
+    if (!data || !data[0]) throw new Error("translate-bad-response");
+    return data[0].map(function(part){ return part && part[0] ? part[0] : ""; }).join("");
+  }
+  async function translateOnlineMyMemory(text, source, target){
+    var url = "https://api.mymemory.translated.net/get?q=" + encodeURIComponent(text) +
+      "&langpair=" + encodeURIComponent(source + "|" + target);
+    var res = await fetchWithTimeout(url, 8000);
+    if (res.status === 429) throw rateLimitError();
+    if (!res.ok) throw new Error("translate-http-" + res.status);
+    var data = await res.json();
+    var out = data && data.responseData && data.responseData.translatedText;
+    if (!out || String(data.responseStatus) !== "200" || /MYMEMORY WARNING/i.test(out)) {
+      if (String(data && data.responseStatus) === "429" || /MYMEMORY WARNING/i.test(out || "")) {
+        throw rateLimitError();
+      }
+      throw new Error("translate-bad-response");
+    }
+    return out;
+  }
+
+  async function translateText(text, source, target){
+    var cacheKey = source + "|" + target + "|" + text;
+    if (Object.prototype.hasOwnProperty.call(state.transCache, cacheKey)) {
+      return state.transCache[cacheKey];
+    }
+    var result = "";
+    var p = { source: source, target: target };
+    if (state.chromeTranslator && state.chromeTranslatorPair === chromePairKey(p)) {
+      try { result = await state.chromeTranslator.translate(text); }
+      catch (e) { result = ""; /* fall through to online */ }
+    }
+    if (!result) {
+      if (Date.now() < state.transCooldownUntil) throw rateLimitError();
+      try {
+        result = await translateOnlineGoogle(text, source, target);
+      } catch (e1) {
+        try {
+          result = await translateOnlineMyMemory(text, source, target);
+        } catch (e2) {
+          if ((e1 && e1.rateLimited) || (e2 && e2.rateLimited)) {
+            state.transCooldownUntil = Date.now() + 60000;
+            throw rateLimitError();
+          }
+          throw e2;
+        }
+      }
+    }
+    result = (result || "").trim();
+    if (result) {
+      state.transCache[cacheKey] = result;
+      state.transCacheKeys.push(cacheKey);
+      if (state.transCacheKeys.length > 300) {
+        delete state.transCache[state.transCacheKeys.shift()];
+      }
+    }
+    return result;
+  }
+
+  /* Finished cues: translate promptly, in order, and fill in the
+     transcript row, the live caption area, copy text and .srt. */
+  function queueSegmentTranslation(seg){
+    if (!translationActive()) return;
+    var p = translationPair();
+    var epoch = state.transEpoch;
+    state.transPending++;
+    state.transQueue = state.transQueue.then(async function(){
+      try {
+        if (epoch !== state.transEpoch) return;
+        var translated = await translateText(seg.text, p.source, p.target);
+        if (epoch !== state.transEpoch || !translated) return;
+        seg.translation = translated;
+        seg.translationTarget = p.target;
+        if (seg.transEl) {
+          seg.transEl.textContent = translated;
+          seg.transEl.setAttribute("lang", p.target);
+          seg.transEl.hidden = false;
+        }
+        if (seg.id >= state.liveTransFinalSeg) {
+          state.liveTransFinalSeg = seg.id;
+          state.liveTransFinal = translated;
+          renderCaption();
+        }
+        refreshTransStatus();
+      } catch (e) {
+        if (epoch === state.transEpoch) handleTransError(e);
+      } finally {
+        if (epoch === state.transEpoch) state.transPending--;
+      }
+    });
+  }
+
+  /* Interim phrase: throttled, latest-text-wins, previous translation
+     stays up until the new one lands. */
+  function scheduleInterimTranslation(){
+    if (state.interimTransTimer) return; // already scheduled; picks up latest text
+    if (!translationActive()) return;
+    var text = (state.interim || "").trim();
+    if (text.length < 4 || text === state.liveTransInterimFor) return;
+    var wait = Math.max(900, state.interimTransAt + 2000 - Date.now());
+    state.interimTransTimer = setTimeout(function(){
+      state.interimTransTimer = 0;
+      runInterimTranslation();
+    }, wait);
+  }
+  async function runInterimTranslation(){
+    if (!translationActive()) return;
+    var text = (state.interim || "").trim();
+    if (text.length < 4 || text === state.liveTransInterimFor) return;
+    var seq = ++state.interimTransSeq;
+    var epoch = state.transEpoch;
+    var p = translationPair();
+    state.interimTransAt = Date.now();
+    try {
+      var translated = await translateText(text.slice(-400), p.source, p.target);
+      if (seq !== state.interimTransSeq || epoch !== state.transEpoch || !translated) return;
+      state.liveTransInterim = translated;
+      state.liveTransInterimFor = text;
+      renderCaption();
+    } catch (e) {
+      /* Interim failures stay quiet except for rate limits, which the
+         status line explains once. */
+      if (e && e.rateLimited && epoch === state.transEpoch) handleTransError(e);
+    }
+  }
+
+  function liveTranslationHtml(){
+    if (!translationActive()) return "";
+    var text = "", interim = false;
+    if (state.interim && state.liveTransInterim) {
+      text = state.liveTransInterim; interim = true;
+    } else if (state.liveTransFinal) {
+      text = state.liveTransFinal;
+    }
+    if (!text) return "";
+    return '<span class="cap-translated' + (interim ? " interim-trans" : "") +
+      '" lang="' + escapeHtml(state.translateTarget) + '">' +
+      escapeHtml(text) + "</span>";
+  }
+
+  function onTranslationSettingsChanged(backlog){
+    state.transEpoch++; // queued translations for the old settings are stale
+    state.transPending = 0;
+    state.liveTransFinal = ""; state.liveTransFinalSeg = 0;
+    state.liveTransInterim = ""; state.liveTransInterimFor = "";
+    state.interimTransSeq++;
+    $("stage").classList.toggle("translating", translationActive());
+    savePrefs();
+    prepareTranslation();
+    refreshTransStatus();
+    if (backlog && translationActive()) {
+      /* Catch up the recent transcript (bounded, so turning translation
+         on mid-video does not fire hundreds of requests). */
+      state.segments.slice(-50).forEach(function(seg){
+        if (!seg.translation || seg.translationTarget !== state.translateTarget) {
+          queueSegmentTranslation(seg);
+        }
+      });
+    }
+    renderCaption();
+  }
+
+  /* Remember spoken language + translation choices on this device. */
+  function savePrefs(){
+    try {
+      localStorage.setItem("live-subtitles-prefs", JSON.stringify({
+        lang: $("lang").value,
+        translateOn: state.translateOn,
+        translateTarget: state.translateTarget
+      }));
+    } catch (e) { /* private mode / file origin: prefs just don't stick */ }
+  }
+  function loadPrefs(){
+    try {
+      var prefs = JSON.parse(localStorage.getItem("live-subtitles-prefs") || "null");
+      if (!prefs) return;
+      var langEl = $("lang"), targetEl = $("translate-lang");
+      if (prefs.lang && Array.prototype.some.call(langEl.options, function(o){ return o.value === prefs.lang; })) {
+        langEl.value = prefs.lang;
+      }
+      if (prefs.translateTarget && Array.prototype.some.call(targetEl.options, function(o){ return o.value === prefs.translateTarget; })) {
+        state.translateTarget = prefs.translateTarget;
+        targetEl.value = prefs.translateTarget;
+      }
+      state.translateOn = !!prefs.translateOn;
+      $("translate-on").checked = state.translateOn;
+    } catch (e) { /* ignore unreadable prefs */ }
   }
 
   /* ---------- audio level meter ---------- */
@@ -757,7 +1243,12 @@
       parts.push("no speech heard yet");
     }
     if (state.restartCount) parts.push("auto-restarts " + state.restartCount);
-    if (state.source === "mic" && state.micProcessingOn) parts.push("browser mic processing still on");
+    if (state.source === "mic" && state.micMode === "conversation") parts.push("對話模式 · auto gain on");
+    else if (state.source === "mic" && state.micProcessingOn) parts.push("browser mic processing still on");
+    if (state.source === "mic" && state.micDeviceLabel) {
+      parts.push(state.micDeviceLabel.length > 28
+        ? state.micDeviceLabel.slice(0, 28) + "…" : state.micDeviceLabel);
+    }
     diagEl.hidden = false;
     diagEl.textContent = parts.join(" · ");
   }
@@ -766,6 +1257,8 @@
     var text = (state.interim || "").trim();
     if (!text) return;
     state.interim = "";
+    state.liveTransInterim = ""; state.liveTransInterimFor = "";
+    state.interimTransSeq++; // any in-flight interim translation is stale now
     pushCommitted(text);
     addSegment(text);
   }
@@ -818,6 +1311,11 @@
       }
       if (lastFinalIndex >= state.finalCount) state.finalCount = lastFinalIndex + 1;
       state.interim = interimParts.join(" ");
+      if (state.interim) scheduleInterimTranslation();
+      else if (state.liveTransInterim) {
+        state.liveTransInterim = ""; state.liveTransInterimFor = "";
+        state.interimTransSeq++;
+      }
       renderCaption();
       updateDiag();
     };
@@ -947,19 +1445,44 @@
       return stream;
     }
     if (state.source === "mic") {
-      var micStream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: false, noiseSuppression: false, autoGainControl: false,
+      /* Two listening modes, opposite processing:
+         - 影片 (video): everything off. Echo cancellation / noise
+           suppression / auto gain are tuned for calls and can erase
+           speech played back through a speaker.
+         - 對話 (conversation): auto gain + noise suppression ON so a
+           person across a counter gets lifted to a recognisable level;
+           echo cancellation stays off (nothing is playing back, and it
+           can clip the other voice). */
+      var convo = state.micMode === "conversation";
+      function micConstraints(withDevice){
+        var audio = {
+          echoCancellation: false,
+          noiseSuppression: convo, autoGainControl: convo,
           channelCount: { ideal: 1 },
           advanced: [
             { googEchoCancellation: false },
-            { googNoiseSuppression: false },
-            { googAutoGainControl: false },
-            { googHighpassFilter: false },
-            { googTypingNoiseDetection: false }
+            { googNoiseSuppression: convo },
+            { googAutoGainControl: convo },
+            { googHighpassFilter: convo },
+            { googTypingNoiseDetection: convo }
           ]
-        }
-      });
+        };
+        if (withDevice && state.micDeviceId) audio.deviceId = { exact: state.micDeviceId };
+        return { audio: audio };
+      }
+      var micStream;
+      try {
+        micStream = await navigator.mediaDevices.getUserMedia(micConstraints(true));
+      } catch (e) {
+        /* Chosen external mic vanished between listing and Start: fall
+           back to the system default instead of failing outright. */
+        if (!state.micDeviceId || !e ||
+            (e.name !== "OverconstrainedError" && e.name !== "NotFoundError")) throw e;
+        state.micDeviceId = "";
+        state.micDeviceLabel = "";
+        $("mic-device").value = "";
+        micStream = await navigator.mediaDevices.getUserMedia(micConstraints(false));
+      }
       var micTrack = micStream.getAudioTracks()[0];
       var settings = (micTrack && micTrack.getSettings) ? micTrack.getSettings() : {};
       state.micProcessingOn = !!(settings.echoCancellation || settings.noiseSuppression || settings.autoGainControl);
@@ -979,6 +1502,9 @@
   async function startAll(){
     showMsg("");
     state.fatal = false;
+    /* Inside the Start click's user activation, so Chrome may download an
+       on-device language pack if one is needed. Never blocks captions. */
+    prepareTranslation();
     if (!SR) {
       setStatus("Not listening", false);
       showMsg(restrictedStandalone
@@ -1052,7 +1578,7 @@
     state.restarting = false;
     state.listeningSince = Date.now();
     state.listeningLabel = state.source === "tab" ? "Listening to shared tab" :
-              state.source === "mic" ? "Listening to microphone" : "Listening to file";
+              state.source === "mic" ? (state.micMode === "conversation" ? "聆聽中 · 對話模式" : "聆聽中 · 影片模式") : "Listening to file";
     state.sessionStart = Date.now();
     clearInterval(state.timerInt);
     state.timerInt = setInterval(function(){
@@ -1071,11 +1597,17 @@
     toggleBtn.textContent = "■ Stop captions";
     toggleBtn.classList.add("stop");
     renderCaption();
+    /* Permission granted (mic) — device labels are readable now. */
+    if (state.source === "mic") refreshMicDevices();
   }
 
   function stopAll(note){
     var wasListening = state.wantListening;
     state.wantListening = false;
+    state.modeSwitchSeq++; // cancel any in-flight mode switch
+    $("mode-video").disabled = false;
+    $("mode-conversation").disabled = false;
+    $("mic-device").disabled = !(navigator.mediaDevices && navigator.mediaDevices.enumerateDevices);
     state.recSeq++; // any late result/end from the old session is ignored
     state.restarting = false;
     clearTimeout(state.restartTimer);
@@ -1097,6 +1629,8 @@
     if (state.source === "file") { try { $("file-video").pause(); } catch (e) {} }
     stopMeter();
     state.interim = "";
+    state.liveTransInterim = ""; state.liveTransInterimFor = "";
+    state.interimTransSeq++;
     setStatus("Not listening", false);
     toggleBtn.textContent = "▶ Start captions";
     toggleBtn.classList.remove("stop");
@@ -1125,7 +1659,144 @@
     $("src-" + s).addEventListener("click", function(){ setSource(s); });
   });
 
+  /* Switching 影片/對話 (or microphone device) while listening: the
+     processing and device are baked into the getUserMedia track, so they
+     can't be toggled in place — flush any half-heard phrase into the
+     transcript, stop the old recogniser and tracks, then re-acquire the
+     microphone with the new constraints and restart recognition on it.
+     The session clock and transcript carry on. */
+  function setMicControlsDisabled(disabled){
+    $("mode-video").disabled = disabled;
+    $("mode-conversation").disabled = disabled;
+    $("mic-device").disabled = disabled ||
+      !(navigator.mediaDevices && navigator.mediaDevices.enumerateDevices);
+  }
+  async function restartMicStream(successMsg){
+    var seq = ++state.modeSwitchSeq;
+    flushInterim();
+    renderCaption();
+    state.recSeq++; // ignore late results/ends from the old session
+    clearTimeout(state.restartTimer);
+    var rec = state.recognition;
+    state.recognition = null;
+    cleanupRecTrack();
+    if (rec) { try { rec.stop(); } catch (e) {} }
+    stopMeter();
+    if (state.stream) {
+      state.stream.getTracks().forEach(function(t){ try { t.stop(); } catch (e) {} });
+      state.stream = null; state.track = null;
+    }
+    state.restarting = true;
+    state.rapidRestarts = 0;
+    setStatus("切換中…", true);
+    setMicControlsDisabled(true);
+    var stream;
+    try {
+      stream = await acquireStream();
+    } catch (e) {
+      if (seq !== state.modeSwitchSeq) return; // superseded or stopped
+      setMicControlsDisabled(false);
+      stopAll();
+      showMsg("重新開啟麥克風時被擋下了。確認瀏覽器已允許麥克風，再按 Start 重新開始。");
+      return;
+    }
+    if (seq !== state.modeSwitchSeq || !state.wantListening) {
+      stream.getTracks().forEach(function(t){ try { t.stop(); } catch (e) {} });
+      return;
+    }
+    setMicControlsDisabled(false);
+    state.stream = stream;
+    state.track = stream.getAudioTracks()[0] || null;
+    state.useTrack = true;
+    state.listeningLabel = state.micMode === "conversation" ? "聆聽中 · 對話模式" : "聆聽中 · 影片模式";
+    state.listeningSince = Date.now();
+    startMeter(stream);
+    startRecognition();
+    setStatus(state.listeningLabel, true);
+    updateDiag();
+    renderCaption();
+    if (successMsg) showMsg(successMsg, true);
+    refreshMicDevices(); // permission is granted now, so labels appear
+  }
+
+  function setMicMode(mode){
+    if (mode === state.micMode) return;
+    state.micMode = mode;
+    $("mode-video").setAttribute("aria-pressed", mode === "video" ? "true" : "false");
+    $("mode-conversation").setAttribute("aria-pressed", mode === "conversation" ? "true" : "false");
+    if (!state.wantListening || state.source !== "mic") return;
+    restartMicStream(mode === "conversation"
+      ? "已切換到對話模式：自動增益與降噪開啟，較遠的人聲會被放大。手機拿在手上、麥克風朝向對方。"
+      : "已切換到影片模式：音訊處理全關，適合聽喇叭播放的影片聲音。");
+  }
+  $("mode-video").addEventListener("click", function(){ setMicMode("video"); });
+  $("mode-conversation").addEventListener("click", function(){ setMicMode("conversation"); });
+
+  /* ---------- microphone device picker ----------
+     Labels (and stable deviceIds) only appear after microphone permission
+     has been granted; before that enumerateDevices returns blank entries,
+     so the picker just offers the system default until then. */
+  async function refreshMicDevices(){
+    var select = $("mic-device");
+    if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) {
+      select.disabled = true;
+      $("mic-device-hint").textContent = "這個瀏覽器不支援選擇麥克風裝置，將使用系統預設麥克風。";
+      return false;
+    }
+    var devices;
+    try {
+      devices = await navigator.mediaDevices.enumerateDevices();
+    } catch (e) { return false; }
+    var inputs = devices.filter(function(d){
+      return d.kind === "audioinput" && d.deviceId && d.deviceId !== "default";
+    });
+    var selectedGone = !!state.micDeviceId &&
+      !inputs.some(function(d){ return d.deviceId === state.micDeviceId; });
+    if (selectedGone) { state.micDeviceId = ""; state.micDeviceLabel = ""; }
+    select.innerHTML = "";
+    var def = document.createElement("option");
+    def.value = ""; def.textContent = "系統預設麥克風";
+    select.appendChild(def);
+    var anyLabel = false;
+    inputs.forEach(function(d, i){
+      var opt = document.createElement("option");
+      opt.value = d.deviceId;
+      opt.textContent = d.label || ("麥克風 " + (i + 1) + "（允許麥克風後顯示名稱）");
+      if (d.label) anyLabel = true;
+      select.appendChild(opt);
+    });
+    select.value = state.micDeviceId;
+    if (state.micDeviceId && select.selectedIndex >= 0) {
+      state.micDeviceLabel = select.options[select.selectedIndex].textContent;
+    }
+    $("mic-device-hint").textContent = anyLabel
+      ? "外接麥克風（耳機麥、USB 麥）接上後會自動出現在清單裡；聆聽中切換裝置會立即生效。"
+      : "外接麥克風（耳機麥、USB 麥）接上後會出現在清單裡；第一次按 Start 允許麥克風後，才會顯示裝置名稱。聆聽中切換裝置會立即生效。";
+    return selectedGone;
+  }
+
+  $("mic-device").addEventListener("change", function(){
+    state.micDeviceId = this.value;
+    state.micDeviceLabel = this.value && this.selectedIndex >= 0
+      ? this.options[this.selectedIndex].textContent : "";
+    if (!state.wantListening || state.source !== "mic") return;
+    restartMicStream(state.micDeviceLabel
+      ? "已切換麥克風：" + state.micDeviceLabel
+      : "已切換回系統預設麥克風。");
+  });
+
+  if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
+    navigator.mediaDevices.addEventListener("devicechange", async function(){
+      var selectedGone = await refreshMicDevices();
+      if (selectedGone && state.wantListening && state.source === "mic") {
+        restartMicStream("剛才的麥克風裝置已移除，已切回系統預設麥克風，字幕繼續。");
+      }
+    });
+  }
+
   $("lang").addEventListener("change", function(){
+    savePrefs();
+    onTranslationSettingsChanged(false);
     if (state.wantListening) {
       // Restart recogniser so the new language takes effect.
       state.recSeq++;
@@ -1140,6 +1811,15 @@
       clearTimeout(state.restartTimer);
       state.restartTimer = setTimeout(function(){ if (state.wantListening) startRecognition(); }, 150);
     }
+  });
+
+  $("translate-on").addEventListener("change", function(){
+    state.translateOn = this.checked;
+    onTranslationSettingsChanged(this.checked);
+  });
+  $("translate-lang").addEventListener("change", function(){
+    state.translateTarget = this.value;
+    onTranslationSettingsChanged(state.translateOn);
   });
 
   $("size").addEventListener("input", function(){
@@ -1170,7 +1850,8 @@
     pipBtn.addEventListener("click", async function(){
       if (state.pipWindow) { state.pipWindow.focus(); return; }
       try {
-        var pip = await documentPictureInPicture.requestWindow({ width: 560, height: 160 });
+        var pip = await documentPictureInPicture.requestWindow(
+          { width: 560, height: translationActive() ? 215 : 160 });
         state.pipWindow = pip;
         var style = pip.document.createElement("style");
         style.textContent =
@@ -1179,7 +1860,9 @@
           ".live{font-size:30px;font-weight:700;line-height:1.32;margin:0;max-width:100%}" +
           ".live .cap-line{display:block;white-space:nowrap}" +
           ".live .interim{color:#e8d9ae;font-weight:400;font-style:italic}" +
-          ".live .placeholder{color:#8a7f63;font-weight:400;font-size:18px}";
+          ".live .placeholder{color:#8a7f63;font-weight:400;font-size:18px}" +
+          ".live .cap-translated{display:block;font-size:.58em;font-weight:400;color:#e8d9ae;line-height:1.35;margin-top:6px;text-wrap:balance;overflow-wrap:anywhere}" +
+          ".live .cap-translated.interim-trans{font-style:italic;opacity:.85}";
         pip.document.head.appendChild(style);
         var live = pip.document.createElement("p"); live.className = "live";
         pip.document.body.appendChild(live);
@@ -1208,7 +1891,9 @@
   }
   $("copy-btn").addEventListener("click", async function(){
     if (!state.segments.length) { toast("Nothing to copy yet — run captions first."); return; }
-    var text = state.segments.map(function(s){ return s.text; }).join("\n");
+    var text = state.segments.map(function(s){
+      return s.translation ? s.text + "\n" + s.translation : s.text;
+    }).join("\n");
     try {
       await navigator.clipboard.writeText(text);
       toast("Transcript copied.");
@@ -1223,9 +1908,12 @@
   });
   $("srt-btn").addEventListener("click", function(){
     if (!state.segments.length) { toast("Nothing to download yet — run captions first."); return; }
+    /* Bilingual cues: the original line(s) first, then the translation as
+       one extra line underneath, when one has arrived. */
     var srt = state.segments.map(function(s, i){
       return (i + 1) + "\n" + fmtSrt(s.start) + " --> " + fmtSrt(s.end) + "\n" +
-        (s.lines ? s.lines.join("\n") : s.text) + "\n";
+        (s.lines ? s.lines.join("\n") : s.text) +
+        (s.translation ? "\n" + s.translation : "") + "\n";
     }).join("\n");
     var blob = new Blob([srt], { type: "text/plain;charset=utf-8" });
     var a = document.createElement("a");
@@ -1235,10 +1923,17 @@
     a.click();
     a.remove();
     setTimeout(function(){ URL.revokeObjectURL(a.href); }, 2000);
-    toast("Subtitle file downloaded.");
+    toast(state.transPending > 0
+      ? "Subtitle file downloaded — a few translations were still pending and aren’t included."
+      : "Subtitle file downloaded.");
   });
   $("clear-btn").addEventListener("click", function(){
     state.segments = [];
+    state.transEpoch++; // pending translations must not repopulate the transcript
+    state.transPending = 0;
+    state.liveTransFinal = ""; state.liveTransFinalSeg = 0;
+    state.liveTransInterim = ""; state.liveTransInterimFor = "";
+    state.interimTransSeq++;
     state.committedTokens = []; state.interim = "";
     state.elapsedBefore = 0;
     if (state.sessionStart) state.sessionStart = Date.now();
@@ -1278,6 +1973,10 @@
     showStandalone(false);
   }
 
+  loadPrefs();
+  $("stage").classList.toggle("translating", translationActive());
+  refreshTransStatus();
+  if (state.translateOn) prepareTranslation();
   setSource(canTab && isChromium ? "tab" : "mic");
   renderCaption();
   if (restrictedStandalone) {
