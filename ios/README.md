@@ -9,13 +9,28 @@ This is the native SwiftUI version of the web-based Live Subtitles, built with i
 - Live captions: only the latest 1–2 lines are shown; interim text that is not final yet appears in yellow italics and turns white once finalised
 - Two listening modes: **Video** (listening to speaker playback) and **Conversation** (listening to the person in front of you, with a sensitivity control); you can switch while listening
 - Microphone selection: built-in microphone, wired headset, wireless lavalier receiver, Bluetooth devices and other external microphones
-- Language selection: English, Traditional Chinese, Korean, Japanese, Simplified Chinese, Spanish, French, German (switchable while listening)
+- Language selection: English, Traditional Chinese, Korean, Japanese, Simplified Chinese, Spanish, French, German, Italian (switchable while listening)
+- Real-time translation (iOS 18 or later): optionally translate captions on-device into another language, shown under the original; see "Real-time translation" below
 - Caption-size slider and a microphone audio-level meter
 - Status line: listening state, automatic restart count, and when sound was last heard
 - Transcript: every sentence timestamped; copy the full text, export SRT (at most two lines per cue), or clear it
 - Screen stays awake while listening
 - When a recognition session ends (a pause or the end of a sentence), it restarts automatically within about 100 ms; an unfinished half-sentence is saved into the transcript first so nothing is lost; repeated rapid failures trigger automatic backoff
 - Automatic recovery from interruptions such as phone calls and audio-device changes like plugging or unplugging headphones
+
+## Real-time translation
+
+Turn on the **Real-time translation** toggle (即時翻譯) and pick a target language with the **Translate into** menu (翻譯成; Traditional Chinese by default — English and every other recognition language are also offered). The recognition language is the source, so for an Italian video: set the recognition language to Italiano, turn translation on, and leave the target as 繁體中文. The translation appears under the original in the caption stage (smaller, in cyan), under each sentence in the transcript, in the copied plain-text transcript (an indented `↳` line), and in exported SRT files as extra line(s) after the original in the same cue (a bilingual cue, at most two lines per language).
+
+How it works and what to expect:
+
+- Translation uses Apple's on-device Translation framework (the same models as Apple's Translate app). It requires **iOS 18 or later**; on iOS 17 the toggle is disabled and everything else works as before. The app's deployment target stays iOS 17.
+- The first time you use a language pair, the system asks permission to **download the language packs** for that pair. Tip: turn translation on before pressing Start, so the download prompt does not interrupt listening. Accept the download (stay on Wi-Fi; each pack is a few hundred MB at most) and translation then works fully on-device, including offline. Packs are shared with Apple's Translate app, so a pair you already downloaded there needs no new download. You can review or delete packs in **Settings > Apps > Translate > Downloaded Languages**.
+- If you decline the download, or the pair is not supported, captions keep working and a note appears under the toggle; the app will not keep prompting for every sentence. To retry, turn the toggle off and on again.
+- Finalised sentences are translated as soon as they land in the transcript. Interim (yellow, not yet final) text is translated too, throttled to when it pauses changing for about 0.8 seconds, so the translation under interim text may lag a little or briefly be missing while you are mid-sentence.
+- Changing the target language re-translates the whole existing transcript into the new target. Changing the recognition (source) language does not re-translate earlier sentences, since they were recognised in the old language.
+- If the recognition language and the target language are the same, nothing is translated and the app says so; pick a different target.
+- Not every pair is supported by Apple's models, and quality varies by pair; short or garbled recognition results also produce poor translations. Translation does not work in the iOS Simulator — test on a real iPhone.
 
 ## Listening modes: Video vs Conversation
 
@@ -39,6 +54,7 @@ The Microphone menu lets you choose the input device; the default is "System def
 - **Microphone only**: iOS does not allow any app to capture another app's audio directly (YouTube, Netflix, etc.), so the video audio must be played out loud where the microphone can hear it. If you watch with headphones, the microphone hears nothing and there will be no captions.
 - **Best with the video on another device**: for example, play the video on a laptop or TV and put the iPhone near the speaker to read captions. If the video and the captions are on the same iPhone, switching apps may cause the system to stop recognition in the background; using Picture in Picture to float the video above the captions app is a workable setup.
 - **Privacy**: by default, speech recognition may send audio to Apple's servers for processing. If the language supports on-device recognition, you can turn on the "Prefer on-device recognition" toggle so audio never leaves the phone (accuracy and language support may be worse). The transcript exists only on the app screen; it is never uploaded or saved automatically, and it disappears when you close the app, so remember to copy or export it first.
+- **Translation** needs iOS 18 or later and downloaded language packs (see "Real-time translation" above); it is on-device, so translated text does not leave the phone, but note the separate privacy point above about speech recognition itself.
 - Recognition quality depends on volume, distance and background noise. Putting the iPhone near the speaker and turning the volume up gives the best results.
 
 ## Installing on your iPhone (step by step)
@@ -102,11 +118,11 @@ live-subtitles-ios/
 ├── LiveSubtitles.xcodeproj      # Xcode project (double-click to open)
 ├── LiveSubtitles/
 │   ├── LiveSubtitlesApp.swift   # App entry point (@main)
-│   ├── ContentView.swift        # UI: caption stage, controls, transcript
+│   ├── ContentView.swift        # UI: caption stage, controls, transcript, translation host (iOS 18+)
 │   ├── SpeechRecognizer.swift   # Recognition core: SFSpeechRecognizer + AVAudioEngine, auto-restart
 │   ├── CaptionCue.swift         # Data model, caption line chunking, SRT export
 │   └── Assets.xcassets          # App icon and accent colour
 └── README.md
 ```
 
-Technical notes (corresponding to the bugs fixed in the web version): when a recognition session ends, interim text is first saved into the transcript, then recognition restarts quickly with a fresh request/task while the audio engine keeps running. In Video mode the audio session uses `.measurement` mode with `.mixWithOthers`, reducing the system's echo cancellation / noise suppression / automatic gain control so speaker audio is not suppressed, while letting the video keep playing; Conversation mode uses `.voiceChat` mode (system voice processing) plus software gain (the buffer is copied, amplified, and soft-clipped with tanh to prevent distortion) to boost a distant voice. External microphones are listed via `AVAudioSession.availableInputs` and selected with `setPreferredInput`, and recognition restarts automatically when devices are plugged or unplugged.
+Technical notes (corresponding to the bugs fixed in the web version): when a recognition session ends, interim text is first saved into the transcript, then recognition restarts quickly with a fresh request/task while the audio engine keeps running. In Video mode the audio session uses `.measurement` mode with `.mixWithOthers`, reducing the system's echo cancellation / noise suppression / automatic gain control so speaker audio is not suppressed, while letting the video keep playing; Conversation mode uses `.voiceChat` mode (system voice processing) plus software gain (the buffer is copied, amplified, and soft-clipped with tanh to prevent distortion) to boost a distant voice. External microphones are listed via `AVAudioSession.availableInputs` and selected with `setPreferredInput`, and recognition restarts automatically when devices are plugged or unplugged. Real-time translation uses Apple's Translation framework: an invisible `@available(iOS 18.0, *)` host view owns the `TranslationSession.Configuration` (source = recognition language, with Chinese mapped to `zh-Hant`/`zh-Hans`) and SwiftUI's `.translationTask` vends the session; ContentView bumps a token when a cue finalises or interim text settles, the host invalidates the configuration, and the task batch-translates all pending cues plus the interim text via `session.translate(batch:)`, calling `prepareTranslation()` once per language pair so the system offers the language-pack download up front. Failures (declined download, unsupported pair) are reported under the toggle and not retried for that pair until the languages change or translation is toggled off and on, so captions are never blocked by translation.
