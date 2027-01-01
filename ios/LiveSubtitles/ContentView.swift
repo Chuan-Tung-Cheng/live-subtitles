@@ -6,7 +6,12 @@ import UniformTypeIdentifiers
 /// Root view: owns the shared session state (recognizer, transcript,
 /// languages, translation) and presents it as four modes (tabs):
 ///
-/// - 字幕 Captions: pure speech capture, no translation UI.
+/// - 字幕 Captions: single-direction listening for quickly
+///   recording key points — optional real-time translation
+///   (toggle + target picker, no direction buttons) plus
+///   rule-based session notes under the transcript: 本次談話重點
+///   key points, 後續任務 follow-up tasks and a 學習素材
+///   learning-material preview (see SessionNotes.swift).
 /// - 翻譯 Translate: two-way conversation, translation always on.
 /// - 學習 Learn: basic collocation extraction from the transcript
 ///   (see LearnView.swift).
@@ -34,10 +39,24 @@ struct ContentView: View {
     }
 
     // Real-time translation (Apple Translation framework, iOS 18+).
-    // Translation is always on in the Translate tab and absent from
-    // the Captions tab; there is no separate toggle any more. The
-    // recognition language is the source; target defaults to
-    // Traditional Chinese.
+    // Translation is always on in the Translate tab (two-way
+    // conversation) and optional in the Captions tab (toggle,
+    // single-direction listening for recording key points). Both
+    // share the same target language, which defaults to
+    // Traditional Chinese, and the same translation host.
+    @State private var captionsTranslationOn = true
+    /// Which session-notes panel is shown under the Captions
+    /// transcript: 重點 key points / 任務 tasks / 學習 learn.
+    @State private var captionsPanel: CaptionsPanel = .keyPoints
+    /// Follow-up tasks ticked done this session (by cue ID);
+    /// cleared together with the transcript.
+    @State private var doneTaskIDs: Set<UUID> = []
+
+    enum CaptionsPanel: Hashable {
+        case keyPoints
+        case tasks
+        case learn
+    }
     /// Two-way conversation direction. `.other` = the other person
     /// speaks (e.g. Italiano -> 繁體中文); `.me` = Albert speaks
     /// (繁體中文 -> Italiano, shown large for the other person).
@@ -71,10 +90,14 @@ struct ContentView: View {
         return false
     }
 
-    /// Translation runs only while the Translate tab is selected.
-    /// Pending cues are not lost when leaving the tab: they are
-    /// translated when the tab is opened again.
-    private var translationActive: Bool { selectedTab == .translate }
+    /// Translation runs while the Translate tab is selected, or
+    /// while the Captions tab is selected with its translation
+    /// toggle on. Pending cues are not lost when leaving those
+    /// tabs: they are translated when translation is active again.
+    private var translationActive: Bool {
+        selectedTab == .translate
+            || (selectedTab == .captions && captionsTranslationOn)
+    }
 
     private func translationCode(for localeID: String) -> String {
         AppLanguages.translationCode(for: localeID)
@@ -88,8 +111,8 @@ struct ContentView: View {
     /// *current* direction. Cues from the opposite direction keep
     /// their own pair and are translated when that direction is
     /// active again, never with the wrong source language. Cues
-    /// captured in the Captions tab have an empty target language,
-    /// so they are never queued for translation.
+    /// captured with Captions translation off have an empty target
+    /// language, so they are never queued for translation.
     private var pendingCues: [(id: UUID, text: String)] {
         recognizer.cues
             .filter {
@@ -108,12 +131,18 @@ struct ContentView: View {
     private var myLanguage: String { direction == .other ? targetLanguage : language }
 
     /// The direction context stamped onto newly finalised cues.
-    /// Only the Translate tab stamps a speaker label and a target
-    /// language; the other tabs stamp plain captions.
+    /// The Translate tab stamps a speaker label and a target
+    /// language; the Captions tab stamps a target language (but
+    /// no speaker label — it is single-direction listening) only
+    /// while its translation toggle is on; the other tabs stamp
+    /// plain captions.
     private func captionContext(for tab: AppTab)
         -> (source: String, target: String, speakerLabel: String) {
         if tab == .translate {
             return (language, targetLanguage, direction.speakerLabel)
+        }
+        if tab == .captions && captionsTranslationOn {
+            return (language, targetLanguage, "")
         }
         return (language, "", "")
     }
@@ -170,7 +199,9 @@ struct ContentView: View {
                 .tag(AppTab.image)
         }
         // Invisible host that owns the TranslationSession; see below.
-        // Mounted only in the Translate tab, so leaving and returning
+        // Mounted only while translation is active (Translate tab,
+        // or Captions tab with its toggle on), so leaving and
+        // returning — or toggling Captions translation off and on —
         // also resets a failed language pair (the retry path).
         .overlay { translationHost }
         .onAppear {
@@ -180,7 +211,8 @@ struct ContentView: View {
         .onChange(of: selectedTab) { oldTab, newTab in
             // Switching tabs never stops listening and never clears
             // the transcript. If the cue-stamping context changes
-            // (entering or leaving Translate), save any half-sentence
+            // (entering or leaving Translate, or Captions with its
+            // translation toggle on), save any half-sentence
             // under the old context first so its speaker label and
             // language pair stay correct.
             let oldContext = captionContext(for: oldTab)
@@ -191,11 +223,27 @@ struct ContentView: View {
                 recognizer.flushInterimNow()
             }
             syncCaptionContext(for: newTab)
-            if newTab == .translate {
+            if translationActive {
                 // Translate anything captured while away, plus the
                 // current interim sentence.
                 lastInterimRequested = ""
                 translationStatus = nil
+                translationToken += 1
+                scheduleInterimTranslation(for: recognizer.interimText)
+            } else {
+                interimDebounce?.cancel()
+            }
+        }
+        .onChange(of: captionsTranslationOn) { _, isOn in
+            // Save any half-sentence under the old context first
+            // (the recognizer still holds it), then stamp new
+            // sentences with the new one. Sentences captured while
+            // the toggle was off stay untranslated.
+            recognizer.flushInterimNow()
+            syncCaptionContext()
+            lastInterimRequested = ""
+            translationStatus = nil
+            if isOn && translationActive {
                 translationToken += 1
                 scheduleInterimTranslation(for: recognizer.interimText)
             } else {
@@ -255,20 +303,28 @@ struct ContentView: View {
         ) { _ in }
     }
 
-    // MARK: - Captions tab (pure speech capture, no translation UI)
+    // MARK: - Captions tab (single-direction listening + session notes)
 
     private var captionsTab: some View {
         NavigationStack {
             GeometryReader { geometry in
                 VStack(spacing: 12) {
-                    captionStage(showTranslation: false)
-                        .frame(height: geometry.size.height * 0.32)
+                    // Captions stay primary: the stage is fixed at
+                    // the top (taller when bilingual), everything
+                    // else scrolls below it.
+                    captionStage(showTranslation: captionsTranslationOn,
+                                 showSpeaker: false)
+                        .frame(height: geometry.size.height
+                               * (captionsTranslationOn ? 0.40 : 0.32))
                     startRow
                     ScrollView {
                         VStack(spacing: 16) {
+                            captionsTranslationControls
                             commonControls
                             Divider()
                             transcriptSection
+                            Divider()
+                            captionsNotesSection
                         }
                         .padding(.bottom, 8)
                     }
@@ -280,6 +336,68 @@ struct ContentView: View {
         }
     }
 
+    /// Captions translation controls: a toggle plus the target
+    /// picker (shared with the Translate tab, default 繁體中文）.
+    /// No direction buttons — this tab is single-direction
+    /// listening for quickly recording key points; two-way
+    /// conversation lives in the 翻譯 tab.
+    private var captionsTranslationControls: some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 8) {
+                Toggle("即時翻譯", isOn: $captionsTranslationOn)
+                    .font(.subheadline)
+                    .fixedSize()
+                if captionsTranslationOn {
+                    Text("目標")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    Picker("目標語言", selection: $targetLanguage) {
+                        ForEach(languages, id: \.id) { option in
+                            Text(option.label).tag(option.id)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                }
+                Spacer()
+            }
+            if captionsTranslationOn {
+                translationStatusNotes
+                Text("單向聆聽翻譯，方便快速記錄重點；開啟後的新句子才會翻譯。雙向對話請用「翻譯」分頁。")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+
+    /// Session notes under the Captions transcript, as segmented
+    /// sub-tabs: 本次談話重點 / 後續任務 / 學習素材. They read the
+    /// shared session transcript, so they work while listening
+    /// and after stopping (see SessionNotes.swift).
+    private var captionsNotesSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Picker("本次紀錄", selection: $captionsPanel) {
+                Text("重點").tag(CaptionsPanel.keyPoints)
+                Text("任務").tag(CaptionsPanel.tasks)
+                Text("學習").tag(CaptionsPanel.learn)
+            }
+            .pickerStyle(.segmented)
+
+            switch captionsPanel {
+            case .keyPoints:
+                KeyPointsPanel(cues: recognizer.cues,
+                               sessionEnded: !recognizer.isListening)
+            case .tasks:
+                FollowUpTasksPanel(cues: recognizer.cues,
+                                   doneIDs: $doneTaskIDs)
+            case .learn:
+                LearnMaterialPanel(cues: recognizer.cues,
+                                   onOpenLearn: { selectedTab = .learn })
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+    }
+
     // MARK: - Translate tab (two-way conversation, translation on)
 
     private var translateTab: some View {
@@ -289,7 +407,7 @@ struct ContentView: View {
                     // The caption stage gets roughly the top half of
                     // the screen, so original and translation are
                     // both large and readable.
-                    captionStage(showTranslation: true)
+                    captionStage(showTranslation: true, showSpeaker: true)
                         .frame(height: geometry.size.height * 0.44)
                     directionControls
                     startButton
@@ -372,15 +490,22 @@ struct ContentView: View {
                     interimTranslationSource = source
                     interimTranslation = text
                 },
-                onStatus: { translationStatus = $0 }
+                onStatus: { translationStatus = $0 },
+                retryHint: selectedTab == .captions
+                    ? "關閉再開啟「即時翻譯」即可重試。"
+                    : "切換到其他分頁再回到「翻譯」即可重試。"
             )
             .allowsHitTesting(false)
         }
     }
 
-    // MARK: - Caption stage (large original, plus translation in Translate tab)
+    // MARK: - Caption stage (large original, plus translation when on)
 
-    private func captionStage(showTranslation: Bool) -> some View {
+    /// `showSpeaker` is true only in the Translate tab, where the
+    /// direction label is shown and the translation is largest
+    /// when Albert is the speaker; Captions is single-direction
+    /// listening, so it shows neither.
+    private func captionStage(showTranslation: Bool, showSpeaker: Bool) -> some View {
         let showingInterim = !recognizer.interimText.isEmpty
         let sourceText = showingInterim ? recognizer.interimText : (recognizer.cues.last?.text ?? "")
 
@@ -393,16 +518,17 @@ struct ContentView: View {
             if showingInterim { return interimTranslation }
             return recognizer.cues.last?.translation ?? interimTranslation
         }()
-        // When Albert is speaking, the translation is what he shows
-        // the other person, so it is the largest text on screen.
-        let translationSize = direction == .me
+        // When Albert is speaking (Translate tab), the translation
+        // is what he shows the other person, so it is the largest
+        // text on screen.
+        let translationSize = showSpeaker && direction == .me
             ? captionSize * 1.05
             : max(20, captionSize * 0.92)
-        let headerLabel = showTranslation
+        let headerLabel = showSpeaker
             ? direction.speakerLabel + " · " + languageLabel(language)
             : languageLabel(language)
         let emptyText = recognizer.isListening ? "等待語音…"
-            : (showTranslation || mode == .conversation
+            : (showSpeaker || mode == .conversation
                 ? "按「開始」後開始對話" : "按「開始」後播放影片")
 
         return ZStack {
@@ -559,27 +685,35 @@ struct ContentView: View {
                 Spacer()
             }
 
-            if !translationAvailable {
-                Text("即時翻譯需要 iOS 18 或以上版本；字幕功能不受影響。")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            } else if sameLanguage {
-                Text("來源語言與目標語言相同，不會翻譯；請選擇不同語言。")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            } else if let translationStatus {
-                Text(translationStatus)
-                    .font(.footnote)
-                    .foregroundStyle(.red)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            } else {
-                Text("翻譯在裝置上進行；第一次使用某個語言組合時，系統會詢問是否下載語言包。")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
+            translationStatusNotes
+        }
+    }
+
+    /// Shared translation notes (Captions and Translate tabs):
+    /// iOS version, same-language pair, failure status, or the
+    /// on-device / language-pack explanation.
+    @ViewBuilder
+    private var translationStatusNotes: some View {
+        if !translationAvailable {
+            Text("即時翻譯需要 iOS 18 或以上版本；字幕功能不受影響。")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        } else if sameLanguage {
+            Text("來源語言與目標語言相同，不會翻譯；請選擇不同語言。")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        } else if let translationStatus {
+            Text(translationStatus)
+                .font(.footnote)
+                .foregroundStyle(.red)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            Text("翻譯在裝置上進行；第一次使用某個語言組合時，系統會詢問是否下載語言包。")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -713,6 +847,7 @@ struct ContentView: View {
                     .disabled(recognizer.cues.isEmpty)
                 Button("清除", role: .destructive) {
                     recognizer.clearTranscript()
+                    doneTaskIDs = []
                     skippedCueIDs = []
                     interimTranslation = ""
                     interimTranslationSource = ""
@@ -805,8 +940,9 @@ struct ListeningBanner: View {
 /// which asks the user to download the on-device language packs if
 /// they are not installed yet. If that (or a translation) fails, the
 /// pair is not retried until the languages change or the host view
-/// is recreated (leaving and re-entering the Translate tab, or
-/// tapping 翻譯 again in the Image tab), so a declined download does
+/// is recreated (leaving and re-entering the Translate tab,
+/// toggling Captions translation off and on, or tapping 翻譯 again
+/// in the Image tab), so a declined download does
 /// not prompt again for every sentence. Captions are unaffected.
 @available(iOS 18.0, *)
 struct TranslationHost: View {

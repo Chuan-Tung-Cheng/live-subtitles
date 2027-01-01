@@ -13,6 +13,7 @@
 		AA000000000000000000000F /* CaptionCue.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000010 /* CaptionCue.swift */; };
 		AA000000000000000000001A /* LearnView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000001B /* LearnView.swift */; };
 		AA000000000000000000001C /* ImageOCRView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000001D /* ImageOCRView.swift */; };
+		AA000000000000000000001E /* SessionNotes.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000001F /* SessionNotes.swift */; };
 		AA0000000000000000000011 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000012 /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
@@ -23,6 +24,7 @@
 		AA0000000000000000000010 /* CaptionCue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptionCue.swift; sourceTree = "<group>"; };
 		AA000000000000000000001B /* LearnView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LearnView.swift; sourceTree = "<group>"; };
 		AA000000000000000000001D /* ImageOCRView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageOCRView.swift; sourceTree = "<group>"; };
+		AA000000000000000000001F /* SessionNotes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionNotes.swift; sourceTree = "<group>"; };
 		AA0000000000000000000012 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		AA0000000000000000000013 /* LiveSubtitles.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = LiveSubtitles.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -55,6 +57,7 @@
 				AA0000000000000000000010 /* CaptionCue.swift */,
 				AA000000000000000000001B /* LearnView.swift */,
 				AA000000000000000000001D /* ImageOCRView.swift */,
+				AA000000000000000000001F /* SessionNotes.swift */,
 				AA0000000000000000000012 /* Assets.xcassets */,
 			);
 			path = LiveSubtitles;
@@ -143,6 +146,7 @@
 				AA000000000000000000000F /* CaptionCue.swift in Sources */,
 				AA000000000000000000001A /* LearnView.swift in Sources */,
 				AA000000000000000000001C /* ImageOCRView.swift in Sources */,
+				AA000000000000000000001E /* SessionNotes.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

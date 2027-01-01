@@ -253,10 +253,10 @@
     border-radius:10px; padding:10px 14px; margin:0 0 14px; font-size:.92rem;
   }
   .mode-listening[hidden]{display:none}
-  /* 字幕 is pure capture: no translation controls. 翻譯 hides the spoken-
-     language field and the old toggle box; the direction panel below is
-     the one place languages are chosen there. */
-  .wrap[data-app-mode="captions"] .translate-box,
+  /* 字幕 keeps its own single-direction translation toggle + target
+     picker (for recording key points, not conversation). 翻譯 hides the
+     spoken-language field and that toggle box; the direction panel below
+     is the one place languages are chosen there. */
   .wrap[data-app-mode="translate"] .translate-box,
   .wrap[data-app-mode="translate"] .lang-field{display:none}
   .wrap[data-app-mode="translate"] #src-file{display:none}
@@ -295,6 +295,34 @@
     color:var(--muted); text-align:center; margin-top:14px;
   }
   .learn-empty[hidden]{display:none}
+  /* 字幕 insights: 本次談話重點 / 後續任務 / 學習素材 sub-tabs below the
+     transcript. Captions stay primary; these are secondary panels. */
+  .wrap:not([data-app-mode="captions"]) .insights{display:none}
+  .insight-tabs{display:flex; gap:4px; flex-wrap:wrap; margin:0 0 12px}
+  .insight-tab{
+    font:inherit; font-weight:700; cursor:pointer; color:var(--muted);
+    background:transparent; border:1.5px solid var(--line); border-radius:999px;
+    padding:8px 16px; min-height:2.5rem;
+  }
+  .insight-tab[aria-selected="true"]{background:var(--accent); border-color:var(--accent); color:#1c1503}
+  @media (prefers-color-scheme: dark){ .insight-tab[aria-selected="true"]{color:#241a02} }
+  .insight-tab .insight-count{font-weight:400; font-size:.85em}
+  .insight-panel[hidden]{display:none}
+  .insight-note{color:var(--muted); font-size:.9rem; margin:0 0 10px}
+  .insight-empty{color:var(--muted); font-size:.94rem; margin:0 0 10px}
+  .insight-empty[hidden]{display:none}
+  .insight-list{list-style:none; margin:0 0 12px; padding:0}
+  .insight-item{display:flex; gap:12px; padding:7px 0; border-bottom:1px dashed var(--line); align-items:flex-start}
+  .insight-item:last-child{border-bottom:none}
+  .insight-item time{font-family:"IBM Plex Mono",monospace; font-size:.82rem; color:var(--accent-ink); padding-top:3px; flex:0 0 auto}
+  .insight-item p{margin:0; overflow-wrap:anywhere}
+  .insight-item .insight-trans{display:block; color:var(--muted); font-size:.94em; margin-top:2px}
+  .insight-item label{display:flex; gap:10px; align-items:flex-start; cursor:pointer; flex:1}
+  .insight-item input[type="checkbox"]{width:20px; height:20px; accent-color:var(--accent); flex:0 0 auto; margin-top:2px}
+  .insight-item.done p{text-decoration:line-through; color:var(--muted)}
+  .learn-preview{display:flex; gap:8px; flex-wrap:wrap; margin:0 0 12px}
+  .learn-chip{border:1.5px solid var(--line); border-radius:999px; padding:6px 14px; font-weight:700}
+  .learn-chip b{color:var(--accent-ink); font-size:.85em}
   /* 圖片 placeholder */
   .ocr-flow{display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin:14px 0; font-weight:700}
   .ocr-flow .step{border:1.5px solid var(--line); border-radius:999px; padding:8px 16px}
@@ -491,7 +519,8 @@
               <option value="it-IT">Italiano</option>
             </select>
           </label>
-          <p class="translate-hint">Shows a translation under each caption — for example spoken Italiano → 繁體中文. Translation runs on this device when Chrome supports it; otherwise caption text (not audio) is sent to a free online translation service.</p>
+          <p class="translate-hint">字幕模式的翻譯是為了快速記錄重點（單向：聽到的語言 → 目標語言）；要跟人雙向對話翻譯，請用上方<strong>翻譯</strong>模式。Shows a translation under each caption, in the transcript, the pop-out and the .srt — for example spoken Italiano → 繁體中文. Translation runs on this device when Chrome supports it; otherwise caption text (not audio) is sent to a free online translation service.</p>
+          <p class="translate-hint" id="captions-translate-status" role="status"></p>
         </div>
 
         <label class="field" for="size">Caption size</label>
@@ -509,7 +538,7 @@
             <li><b>Inside an app’s embedded view</b> (like Muse’s), Chrome blocks tab sharing and the microphone before any picker appears. Use the yellow box at the top to download the standalone file and open it in Chrome. (A tab opened from inside the frame inherits the same blocks, so its buttons may not respond.)</li>
             <li><b>Netflix and similar apps:</b> if it plays in a Chrome tab, try tab mode. If the app blocks capture or you’re watching on a TV, microphone mode still works — turn the volume up and keep this device nearby. In 影片模式 the microphone leaves speaker sound unprocessed (echo cancellation and noise suppression can erase played-back speech); switch to 對話模式 for talking with a real person, where auto gain and noise suppression are turned on to lift a voice across a counter. Recognition restarts automatically after pauses, keeping any half-heard phrase instead of dropping it.</li>
             <li><b>Nothing is recorded or saved.</b> The transcript lives only in this tab until you copy or download it. Depending on your browser, speech recognition may send audio to Google or Apple to transcribe.</li>
-            <li><b>字幕 mode is pure capture; translation lives in 翻譯 mode</b>, where it is always on (default Italiano ⇄ 繁體中文， direction buttons switch who is speaking). When Chrome’s built-in translator supports the language pair, translation happens on this device and caption text stays here. Otherwise caption text (not audio) is sent to a free online translation service, which can rate-limit heavy use — captions themselves keep going either way. The transcript and the .srt file put the translation on the line under the original.</li>
+            <li><b>字幕 mode can translate one-way</b> (toggle + target language, default 繁體中文） so you can record key points as you listen, with 本次談話重點 / 後續任務 / 學習素材 panels under the transcript — basic rule-based extraction, not an LLM summary. <b>翻譯 mode is the two-way conversation translator</b>, always on there (default Italiano ⇄ 繁體中文， direction buttons switch who is speaking). When Chrome’s built-in translator supports the language pair, translation happens on this device and caption text stays here. Otherwise caption text (not audio) is sent to a free online translation service, which can rate-limit heavy use — captions themselves keep going either way. The transcript and the .srt file put the translation on the line under the original.</li>
             <li>Captions run a second or two behind the speech, and names or fast overlapping talk can come out wrong. Treat them as a reading aid, not a perfect transcript.</li>
           </ul>
         </div>
@@ -549,6 +578,41 @@
         <div class="transcript" id="transcript"></div>
         <p class="toast" id="toast" role="status"></p>
       </section>
+
+      <!-- 字幕 insights: session key points, follow-up tasks and learning
+           material, extracted from the shared transcript with basic rules.
+           Secondary to the captions; sub-tabs keep them compact. -->
+      <section class="panel insights" id="insights-panel" style="margin-top:18px" aria-labelledby="insights-h">
+        <h2 id="insights-h">談話整理 · Session notes</h2>
+        <div class="insight-tabs" role="tablist" aria-label="談話整理">
+          <button type="button" class="insight-tab" id="insight-tab-points" role="tab" aria-selected="true">本次談話重點 <span class="insight-count" id="insight-count-points"></span></button>
+          <button type="button" class="insight-tab" id="insight-tab-tasks" role="tab" aria-selected="false">後續任務 <span class="insight-count" id="insight-count-tasks"></span></button>
+          <button type="button" class="insight-tab" id="insight-tab-learn" role="tab" aria-selected="false">學習素材</button>
+        </div>
+
+        <div class="insight-panel" id="insight-points" role="tabpanel">
+          <p class="insight-note">從逐字稿即時擷取的重點（<strong>基本擷取</strong>：依內容詞頻率、句子長度、位置和「重點／記得／important」等標記詞評分，尚非 LLM 摘要）。停止聆聽後會再整理一次。</p>
+          <p class="insight-empty" id="key-points-empty">還沒有重點。開始聆聽、累積幾句逐字稿後，重點會出現在這裡。</p>
+          <ul class="insight-list" id="key-points-list"></ul>
+          <button type="button" class="btn small" id="copy-points-btn">複製重點</button>
+          <span class="toast" id="points-toast" role="status"></span>
+        </div>
+
+        <div class="insight-panel" id="insight-tasks" role="tabpanel" hidden>
+          <p class="insight-note">偵測到行動標記（need to / should / must / deadline、要／需要／記得／別忘了／截止、devo／dobbiamo／ricordati／entro 等）的句子會列在這裡（<strong>基本擷取</strong>，請自行確認）。勾選表示已完成。</p>
+          <p class="insight-empty" id="tasks-empty">還沒有偵測到後續任務。出現「記得…」「we need to…」「dobbiamo…」這類句子時會自動列出。</p>
+          <ul class="insight-list" id="tasks-list"></ul>
+          <button type="button" class="btn small" id="copy-tasks-btn">複製任務</button>
+          <span class="toast" id="tasks-toast" role="status"></span>
+        </div>
+
+        <div class="insight-panel" id="insight-learn" role="tabpanel" hidden>
+          <p class="insight-note">這次談話裡常一起出現的搭配詞預覽（基本擷取）。完整卡片、來源句和翻譯在<strong>學習</strong>模式——同一個 session，逐字稿不會遺失。</p>
+          <p class="insight-empty" id="learn-preview-empty">還沒有搭配詞候選。累積一段逐字稿（以英文最準）後會出現在這裡。</p>
+          <div class="learn-preview" id="learn-preview"></div>
+          <button type="button" class="btn small" id="goto-learn-btn">前往學習模式看全部搭配詞</button>
+        </div>
+      </section>
     </div>
   </div>
 </div>
@@ -581,7 +645,12 @@
     micDeviceLabel: "",
     modeSwitchSeq: 0,
     micProcessingOn: false,
-    translateOn: false, translateTarget: "zh-TW",
+    translateOn: false, translateTarget: "zh-TW", // effective (current mode)
+    captionsTranslateOn: false,        // 字幕 toggle, remembered separately
+    captionsTranslateTarget: "zh-TW",  // 字幕 target picker (default 繁體中文)
+    doneTaskIds: {},                   // 後續任務 ticked done, by segment id
+    insightTab: "points",              // points | tasks | learn
+    insightSigs: {},                   // render signatures (avoid DOM churn)
     appMode: "captions",      // captions | translate | learn | image
     direction: "other",       // translate mode: other | me (who is speaking)
     otherLang: "it-IT", myLang: "zh-TW",
@@ -678,6 +747,27 @@
     });
     var tstat = clone.querySelector("#translate-status");
     if (tstat) tstat.textContent = "";
+    var ctstat = clone.querySelector("#captions-translate-status");
+    if (ctstat) ctstat.textContent = "";
+    /* Session notes must not leak into the downloaded copy either. */
+    ["key-points-list","tasks-list","learn-preview"].forEach(function(id){
+      var el = clone.querySelector("#" + id);
+      if (el) el.innerHTML = "";
+    });
+    ["key-points-empty","tasks-empty","learn-preview-empty"].forEach(function(id){
+      var el = clone.querySelector("#" + id);
+      if (el) el.hidden = false;
+    });
+    ["points-toast","tasks-toast","insight-count-points","insight-count-tasks"].forEach(function(id){
+      var el = clone.querySelector("#" + id);
+      if (el) el.textContent = "";
+    });
+    ["points","tasks","learn"].forEach(function(t){
+      var tab = clone.querySelector("#insight-tab-" + t);
+      if (tab) tab.setAttribute("aria-selected", t === "points" ? "true" : "false");
+      var panel = clone.querySelector("#insight-" + t);
+      if (panel) panel.hidden = t !== "points";
+    });
     var stg = clone.querySelector("#stage");
     if (stg) stg.classList.remove("translating");
     /* Mode UI back to 字幕 defaults, whatever mode this copy was in. */
@@ -1017,6 +1107,7 @@
       queueSegmentTranslation(seg);
     });
     transcriptEl.scrollTop = transcriptEl.scrollHeight;
+    renderInsights(); // 重點/任務/學習素材 update live with the transcript
     if (state.appMode === "learn") renderLearn();
   }
 
@@ -1065,8 +1156,11 @@
     return !isSameLanguage(p.source, p.target);
   }
   function setTransStatus(text){
-    var el = $("translate-status");
-    if (el) el.textContent = text || "";
+    /* One status, two homes: the 字幕 toggle box and the 翻譯 panel. */
+    ["translate-status", "captions-translate-status"].forEach(function(id){
+      var el = $(id);
+      if (el) el.textContent = text || "";
+    });
   }
   function chromePairKey(p){ return chromeLang(p.source) + ">" + chromeLang(p.target); }
   function refreshTransStatus(){
@@ -1270,6 +1364,7 @@
           renderCaption();
         }
         refreshTransStatus();
+        renderInsights(); // key-point/task translations fill in
         if (state.appMode === "learn") renderLearn(); // card translations fill in
       } catch (e) {
         if (epoch === state.transEpoch) handleTransError(e);
@@ -1355,8 +1450,12 @@
       localStorage.setItem("live-subtitles-prefs", JSON.stringify({
         lang: state.captionsLang,
         captionsLang: state.captionsLang,
-        translateOn: state.translateOn,
-        translateTarget: state.translateTarget,
+        captionsTranslateOn: state.captionsTranslateOn,
+        captionsTranslateTarget: state.captionsTranslateTarget,
+        /* Legacy fields mirror the 字幕 toggle (翻譯 is always on there,
+           so its effective state is not a preference worth saving). */
+        translateOn: state.captionsTranslateOn,
+        translateTarget: state.captionsTranslateTarget,
         appMode: state.appMode,
         direction: state.direction,
         otherLang: state.otherLang,
@@ -1365,8 +1464,10 @@
       }));
     } catch (e) { /* private mode / file origin: prefs just don't stick */ }
   }
-  /* Returns the app mode to start in. Old prefs (pre mode-split) with
-     translation on migrate to 翻譯 mode, where translation now lives. */
+  /* Returns the app mode to start in. 字幕 has its own remembered
+     translation toggle/target (default off / 繁體中文）; 翻譯 is always on
+     with its language pair. Pre-mode-split prefs were single-direction
+     captions translation, so they restore as 字幕 with that toggle/target. */
   function loadPrefs(){
     try {
       var prefs = JSON.parse(localStorage.getItem("live-subtitles-prefs") || "null");
@@ -1377,9 +1478,12 @@
         state.captionsLang = savedLang;
         langEl.value = savedLang;
       }
-      if (prefs.translateTarget && Array.prototype.some.call(targetEl.options, function(o){ return o.value === prefs.translateTarget; })) {
-        state.translateTarget = prefs.translateTarget;
-        targetEl.value = prefs.translateTarget;
+      var savedTarget = prefs.captionsTranslateTarget ||
+        (prefs.appMode ? null : prefs.translateTarget);
+      if (savedTarget && Array.prototype.some.call(targetEl.options, function(o){ return o.value === savedTarget; })) {
+        state.captionsTranslateTarget = savedTarget;
+        state.translateTarget = savedTarget;
+        targetEl.value = savedTarget;
       }
       if (prefs.otherLang && Array.prototype.some.call($("other-lang").options, function(o){ return o.value === prefs.otherLang; })) {
         state.otherLang = prefs.otherLang;
@@ -1389,10 +1493,13 @@
       }
       if (prefs.direction === "me" || prefs.direction === "other") state.direction = prefs.direction;
       state.translateVisited = !!prefs.translateVisited;
-      state.translateOn = !!prefs.translateOn;
-      $("translate-on").checked = state.translateOn;
+      state.captionsTranslateOn = typeof prefs.captionsTranslateOn === "boolean"
+        ? prefs.captionsTranslateOn
+        : (!prefs.appMode && !!prefs.translateOn);
+      state.translateOn = state.captionsTranslateOn;
+      $("translate-on").checked = state.captionsTranslateOn;
       if (["captions","translate","learn","image"].indexOf(prefs.appMode) >= 0) return prefs.appMode;
-      return state.translateOn ? "translate" : "captions";
+      return "captions";
     } catch (e) { return "captions"; /* ignore unreadable prefs */ }
   }
 
@@ -1405,7 +1512,9 @@
      flipping direction), exactly like changing the language picker —
      the stream and transcript carry on, and any half-heard phrase is
      flushed into the transcript first.
-       字幕 captions: pure capture, translation off, no translation UI.
+       字幕 captions: capture (tab/mic/file) with optional single-direction
+         translation (toggle + target, default 繁體中文） for recording key
+         points — no direction buttons — plus 重點/任務/學習素材 panels.
        翻譯 translate: translation always on, two-way direction buttons
          (對方說話 / 我說話 + swap), default Italiano ⇄ 繁體中文，
          microphone primary (tab audio still available).
@@ -1511,7 +1620,11 @@
       var pair = directionPair();
       applyLanguagePair(pair.source, pair.target, true, true);
     } else if (mode === "captions") {
-      applyLanguagePair(state.captionsLang, state.myLang, false, false);
+      /* Restore 字幕's own toggle/target (翻譯's always-on pair must not
+         leak in); backlog translates recent untranslated lines if on. */
+      applyLanguagePair(state.captionsLang, state.captionsTranslateTarget,
+        state.captionsTranslateOn, true);
+      renderInsights();
     } else if (mode === "learn") {
       renderLearn();
     }
@@ -1664,6 +1777,266 @@
         "</article>";
     }).join("");
   }
+
+  /* ---------- 字幕 insights: 本次談話重點 / 後續任務 / 學習素材 ----------
+     Basic rule-based extraction from the shared transcript, honestly
+     labelled 基本擷取 in the UI — not LLM summarisation. Key points score
+     each cue by content-word frequency across the session, length,
+     position (openings/conclusions weigh a little more) and marker
+     phrases; near-duplicates are dropped. Tasks require an explicit
+     action marker (EN/ZH/IT). Both re-render live as cues arrive, on
+     stop, and when translations land; ticked-done tasks survive mode
+     switches because the state lives here, not in the DOM. */
+  var KEY_POINT_MARKERS = [
+    /\b(important|importantly)\b/i,
+    /\b(key point|main point|key takeaway)\b/i,
+    /\bremember\b/i,
+    /\b(note that|please note)\b/i,
+    /\b(in conclusion|to sum up|in summary|conclusion)\b/i,
+    /(重點|關鍵)/,
+    /(結論|總結)/,
+    /(記得|記住|請注意)/,
+    /\bimportante\b/i,
+    /\b(ricordate|ricorda|ricordati)\b/i,
+    /\b(in conclusione|il punto)\b/i
+  ];
+  var TASK_MARKERS = [
+    /\b(need|needs|have|has) to\b/i,
+    /\b(must|should)\b/i,
+    /\bremember to\b/i,
+    /\b(don['’]t|do not) forget\b/i,
+    /\bdeadline\b/i,
+    /\bby (monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|tonight|next|the end|\d)/i,
+    /\b(action item|make sure (to|that))\b/i,
+    /(需要|記得|別忘了|不要忘記|截止|期限|務必)/,
+    /(我們|你們|大家|你|我|他|她|請|記得|還|先|再)要|要(在|把|去|完成|交|寄|送|確認|檢查|準備|回覆|聯絡|預訂|訂|買|寫|做|處理|跟進|追蹤)/,
+    /\b(devo|devi|deve|dobbiamo|dovete|devono|bisogna)\b/i,
+    /\b(ricordati|ricordate|ricorda)\b/i,
+    /\bnon dimentic(are|arti|atevi)\b/i,
+    /\b(entro|scadenza)\b/i
+  ];
+  var CJK_STOP_CHARS = "的了是在和與及或我你他她們這那個有沒不也就都還很把被讓給到說會能嗎呢吧啊";
+  /* Content tokens for scoring: Latin content words (stopwords filtered,
+     reusing the 學習 lists) plus CJK character bigrams, so Chinese cues
+     get frequency signal too despite having no spaces. */
+  function contentTokens(text){
+    var tokens = learnTokens(text).filter(isContentWord);
+    var runs = (text || "").match(/[㐀-鿿]+/g) || [];
+    runs.forEach(function(run){
+      if (run.length === 1) {
+        if (CJK_STOP_CHARS.indexOf(run) < 0) tokens.push(run);
+        return;
+      }
+      for (var i = 0; i + 1 < run.length; i++) {
+        var bigram = run.slice(i, i + 2);
+        if (CJK_STOP_CHARS.indexOf(bigram[0]) >= 0 ||
+            CJK_STOP_CHARS.indexOf(bigram[1]) >= 0) continue;
+        tokens.push(bigram);
+      }
+    });
+    return tokens;
+  }
+  function effectiveLength(text){
+    var cjk = ((text || "").match(/[㐀-鿿]/g) || []).length;
+    return learnTokens(text).length + cjk / 2;
+  }
+  function markerCount(text, markers){
+    return markers.reduce(function(n, re){ return n + (re.test(text || "") ? 1 : 0); }, 0);
+  }
+  function normalizedText(text){
+    return (text || "").toLowerCase().replace(/[\s\p{P}]+/gu, "");
+  }
+  function tokenJaccard(a, b){
+    if (!a.length || !b.length) return 0;
+    var setB = {};
+    b.forEach(function(t){ setB[t] = true; });
+    var inter = a.filter(function(t){ return setB[t]; }).length;
+    return inter / (a.length + b.length - inter);
+  }
+  function extractKeyPoints(segments){
+    var segs = segments || [];
+    var n = segs.length;
+    if (!n) return [];
+    var docFreq = {};
+    var perSeg = segs.map(function(seg){
+      var distinct = [];
+      var seen = {};
+      contentTokens(seg.text).forEach(function(t){
+        if (!seen[t]) { seen[t] = true; distinct.push(t); }
+      });
+      distinct.forEach(function(t){ docFreq[t] = (docFreq[t] || 0) + 1; });
+      return distinct;
+    });
+    var scored = segs.map(function(seg, i){
+      var tokens = perSeg[i];
+      var freq = tokens.reduce(function(sum, t){
+        return sum + 0.2 + Math.log(docFreq[t] || 1);
+      }, 0) / Math.sqrt(Math.max(1, tokens.length));
+      var len = effectiveLength(seg.text);
+      var lengthScore = len < 4 ? len * 0.15 : Math.min(len, 20) / 20 * 1.2;
+      if (len > 35) lengthScore -= Math.min(0.8, (len - 35) * 0.02);
+      var positionScore = n > 1 ? 0.25 * Math.abs(i / (n - 1) - 0.5) * 2 : 0;
+      var markers = markerCount(seg.text, KEY_POINT_MARKERS);
+      var score = freq + lengthScore + positionScore + Math.min(markers, 2) * 2.2;
+      return { seg: seg, tokens: tokens, score: score,
+               eligible: (len >= 4 || markers > 0) && (tokens.length >= 2 || markers > 0) };
+    }).filter(function(e){ return e.eligible; });
+    scored.sort(function(a, b){
+      return b.score - a.score || (a.seg.start || 0) - (b.seg.start || 0);
+    });
+    var limit = n <= 3 ? n : Math.min(8, Math.max(3, Math.ceil(n / 4)));
+    var threshold = scored.length ? scored[0].score * 0.3 : 0;
+    var selected = [];
+    scored.forEach(function(entry){
+      if (selected.length >= limit || entry.score < threshold) return;
+      var norm = normalizedText(entry.seg.text);
+      var duplicate = selected.some(function(sel){
+        var selNorm = normalizedText(sel.seg.text);
+        return norm === selNorm ||
+          (norm.length > 8 && selNorm.length > 8 &&
+            (norm.indexOf(selNorm) >= 0 || selNorm.indexOf(norm) >= 0)) ||
+          tokenJaccard(entry.tokens, sel.tokens) >= 0.65;
+      });
+      if (!duplicate) selected.push(entry);
+    });
+    selected.sort(function(a, b){
+      return (a.seg.start || 0) - (b.seg.start || 0) || (a.seg.id || 0) - (b.seg.id || 0);
+    });
+    return selected.map(function(entry){
+      return { id: entry.seg.id, start: entry.seg.start, end: entry.seg.end,
+               text: entry.seg.text, translation: entry.seg.translation || "",
+               score: Math.round(entry.score * 100) / 100 };
+    });
+  }
+  function extractTasks(segments){
+    var seen = {};
+    var tasks = [];
+    (segments || []).forEach(function(seg){
+      if (!TASK_MARKERS.some(function(re){ return re.test(seg.text || ""); })) return;
+      var norm = normalizedText(seg.text);
+      if (seen[norm]) return;
+      seen[norm] = true;
+      tasks.push({ id: seg.id, start: seg.start, end: seg.end,
+                   text: seg.text, translation: seg.translation || "" });
+    });
+    return tasks;
+  }
+  function insightItemHtml(item){
+    return "<time>" + fmtClock(item.start || 0) + "</time><div><p>" +
+      escapeHtml(item.text) +
+      (item.translation
+        ? '<span class="insight-trans">' + escapeHtml(item.translation) + "</span>" : "") +
+      "</p></div>";
+  }
+  function insightSig(items, extra){
+    return JSON.stringify(items.map(function(it){ return [it.id, it.translation]; })) +
+      (extra || "");
+  }
+  function renderInsights(){
+    var pointsList = $("key-points-list"), tasksList = $("tasks-list"),
+        preview = $("learn-preview");
+    if (!pointsList || !tasksList || !preview) return;
+    var points = extractKeyPoints(state.segments);
+    var tasks = extractTasks(state.segments);
+    $("insight-count-points").textContent = points.length ? "(" + points.length + ")" : "";
+    $("insight-count-tasks").textContent = tasks.length ? "(" + tasks.length + ")" : "";
+
+    var pointsSig = insightSig(points);
+    if (state.insightSigs.points !== pointsSig) {
+      state.insightSigs.points = pointsSig;
+      $("key-points-empty").hidden = points.length > 0;
+      pointsList.innerHTML = points.map(function(item){
+        return '<li class="insight-item">' + insightItemHtml(item) + "</li>";
+      }).join("");
+    }
+    var tasksSig = insightSig(tasks, JSON.stringify(state.doneTaskIds));
+    if (state.insightSigs.tasks !== tasksSig) {
+      state.insightSigs.tasks = tasksSig;
+      $("tasks-empty").hidden = tasks.length > 0;
+      tasksList.innerHTML = tasks.map(function(item){
+        var done = !!state.doneTaskIds[item.id];
+        return '<li class="insight-item' + (done ? " done" : "") + '"><label>' +
+          '<input type="checkbox" data-task-id="' + item.id + '"' +
+          (done ? " checked" : "") + ' aria-label="標記完成">' +
+          insightItemHtml(item) + "</label></li>";
+      }).join("");
+    }
+    var cards = extractCollocations(state.segments).slice(0, 5);
+    var learnSig = JSON.stringify(cards.map(function(c){ return [c.text, c.count]; }));
+    if (state.insightSigs.learn !== learnSig) {
+      state.insightSigs.learn = learnSig;
+      $("learn-preview-empty").hidden = cards.length > 0;
+      preview.innerHTML = cards.map(function(card){
+        return '<span class="learn-chip">' + escapeHtml(card.text) +
+          " <b>×" + card.count + "</b></span>";
+      }).join("");
+    }
+  }
+  function setInsightTab(tab){
+    if (["points", "tasks", "learn"].indexOf(tab) < 0) tab = "points";
+    state.insightTab = tab;
+    ["points", "tasks", "learn"].forEach(function(t){
+      $("insight-tab-" + t).setAttribute("aria-selected", t === tab ? "true" : "false");
+      $("insight-" + t).hidden = t !== tab;
+    });
+  }
+  ["points", "tasks", "learn"].forEach(function(t){
+    $("insight-tab-" + t).addEventListener("click", function(){ setInsightTab(t); });
+  });
+  /* Tick-done via delegation; update state + the row in place so a live
+     re-render never steals the checkbox mid-tap. */
+  $("tasks-list").addEventListener("change", function(ev){
+    var box = ev.target;
+    var id = box && box.getAttribute ? box.getAttribute("data-task-id") : null;
+    if (id == null) return;
+    if (box.checked) state.doneTaskIds[id] = true;
+    else delete state.doneTaskIds[id];
+    var li = box.closest ? box.closest("li") : null;
+    if (li) li.classList.toggle("done", !!box.checked);
+    state.insightSigs.tasks =
+      insightSig(extractTasks(state.segments), JSON.stringify(state.doneTaskIds));
+  });
+  function copyInsightText(text, toastId, okText, emptyText){
+    var el = $(toastId);
+    function say(msg){
+      el.textContent = msg;
+      setTimeout(function(){ if (el.textContent === msg) el.textContent = ""; }, 3500);
+    }
+    if (!text) { say(emptyText); return; }
+    function fallback(){
+      var ta = document.createElement("textarea");
+      ta.value = text; document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand("copy"); say(okText); }
+      catch (e) { say("複製被瀏覽器擋下了。"); }
+      ta.remove();
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function(){ say(okText); }, fallback);
+    } else fallback();
+  }
+  $("copy-points-btn").addEventListener("click", function(){
+    var points = extractKeyPoints(state.segments);
+    copyInsightText(points.length
+      ? "本次談話重點\n" + points.map(function(item){
+          return "- [" + fmtClock(item.start || 0) + "] " + item.text +
+            (item.translation ? "\n  " + item.translation : "");
+        }).join("\n")
+      : "", "points-toast", "重點已複製。", "還沒有重點可複製。");
+  });
+  $("copy-tasks-btn").addEventListener("click", function(){
+    var tasks = extractTasks(state.segments);
+    copyInsightText(tasks.length
+      ? "後續任務\n" + tasks.map(function(item){
+          return "- [" + (state.doneTaskIds[item.id] ? "x" : " ") + "] [" +
+            fmtClock(item.start || 0) + "] " + item.text +
+            (item.translation ? "\n  " + item.translation : "");
+        }).join("\n")
+      : "", "tasks-toast", "任務已複製。", "還沒有任務可複製。");
+  });
+  /* 學習素材： same session, straight into 學習 mode (transcript and any
+     listening carry over — setAppMode never stops the recogniser). */
+  $("goto-learn-btn").addEventListener("click", function(){ setAppMode("learn"); });
 
   /* ---------- audio level meter ---------- */
   function startMeter(stream){
@@ -2127,6 +2500,7 @@
     toggleBtn.classList.remove("stop");
     if (note) showMsg(note, true);
     updateDiag();
+    renderInsights(); // final 重點/任務整理 on stop
     renderCaption();
   }
 
@@ -2297,13 +2671,21 @@
     }
   });
 
+  /* The toggle/target box only shows in 字幕 mode; it owns the captions
+     preferences and must never switch 翻譯 mode's always-on translation. */
   $("translate-on").addEventListener("change", function(){
-    state.translateOn = this.checked;
-    onTranslationSettingsChanged(this.checked);
+    state.captionsTranslateOn = this.checked;
+    if (state.appMode === "captions") {
+      state.translateOn = this.checked;
+      onTranslationSettingsChanged(this.checked);
+    } else savePrefs();
   });
   $("translate-lang").addEventListener("change", function(){
-    state.translateTarget = this.value;
-    onTranslationSettingsChanged(state.translateOn);
+    state.captionsTranslateTarget = this.value;
+    if (state.appMode === "captions") {
+      state.translateTarget = this.value;
+      onTranslationSettingsChanged(state.translateOn);
+    } else savePrefs();
   });
 
   $("size").addEventListener("input", function(){
@@ -2423,6 +2805,8 @@
     if (state.sessionStart) state.sessionStart = Date.now();
     elapsedEl.textContent = "00:00";
     transcriptEl.innerHTML = "";
+    state.doneTaskIds = {};
+    renderInsights();
     renderCaption();
     if (state.appMode === "learn") renderLearn();
     toast("Cleared.");
@@ -2460,7 +2844,9 @@
 
   var initialMode = loadPrefs();
   setSource(canTab && isChromium ? "tab" : "mic");
+  setInsightTab("points");
   setAppMode(initialMode, { force: true });
+  renderInsights();
   $("stage").classList.toggle("translating", translationActive());
   refreshTransStatus();
   if (state.translateOn) prepareTranslation();
@@ -2469,8 +2855,11 @@
   /* Small hook for automated tests / debugging in the console. */
   window.LiveSubtitles = {
     extractCollocations: extractCollocations,
+    extractKeyPoints: extractKeyPoints,
+    extractTasks: extractTasks,
     setAppMode: setAppMode,
     setDirection: setDirection,
+    setInsightTab: setInsightTab,
     _addSegment: addSegment,
     _state: function(){
       return {
@@ -2478,6 +2867,10 @@
         source: state.source, micMode: state.micMode,
         wantListening: state.wantListening,
         translateOn: state.translateOn,
+        captionsTranslateOn: state.captionsTranslateOn,
+        captionsTranslateTarget: state.captionsTranslateTarget,
+        insightTab: state.insightTab,
+        doneTaskIds: Object.keys(state.doneTaskIds).map(Number),
         lang: $("lang").value, translateTarget: state.translateTarget,
         otherLang: state.otherLang, myLang: state.myLang,
         segments: state.segments.map(function(seg){
