@@ -256,6 +256,21 @@ final class SpeechRecognizer: NSObject, ObservableObject {
         if !isListening { baseDate = nil }
     }
 
+    /// Attaches a translation to a finalised cue (real-time translation
+    /// results arrive asynchronously, after the cue already exists).
+    func setTranslation(_ text: String, for cueID: UUID) {
+        guard let index = cues.firstIndex(where: { $0.id == cueID }) else { return }
+        cues[index].translation = text
+    }
+
+    /// Drops all cue translations, e.g. when the target language
+    /// changes and every cue needs re-translating.
+    func clearTranslations() {
+        for index in cues.indices {
+            cues[index].translation = nil
+        }
+    }
+
     // MARK: - Authorization
 
     private func requestSpeechAuthorization() async -> Bool {

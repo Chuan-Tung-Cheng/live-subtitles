@@ -8,6 +8,9 @@ struct CaptionCue: Identifiable, Equatable {
     let start: TimeInterval
     let end: TimeInterval
     let text: String
+    /// Translation of `text`, filled in asynchronously when real-time
+    /// translation is on; nil until it arrives (or if it is off).
+    var translation: String?
 
     /// "00:01:23" style timestamp for the on-screen transcript.
     var startLabel: String { CaptionCue.clock(start) }
@@ -76,15 +79,31 @@ enum CaptionText {
 }
 
 /// Builds a plain-text transcript and an SRT subtitle file from cues.
+/// When a cue has a translation it is included under the original:
+/// an indented "↳" line in plain text, and extra line(s) after the
+/// original in SRT (a bilingual cue).
 enum TranscriptExporter {
     static func plainText(cues: [CaptionCue]) -> String {
-        cues.map { "[\($0.startLabel)] \($0.text)" }.joined(separator: "\n")
+        cues.map { cue in
+            var entry = "[\(cue.startLabel)] \(cue.text)"
+            if let translation = cue.translation {
+                entry += "\n    ↳ \(translation)"
+            }
+            return entry
+        }
+        .joined(separator: "\n")
     }
 
     static func srt(cues: [CaptionCue]) -> String {
         cues.enumerated().map { index, cue in
-            // SRT cues are capped at two lines.
-            let body = CaptionText.chunk(cue.text).prefix(2).joined(separator: "\n")
+            // Each language is capped at two lines, so a bilingual
+            // cue is at most four lines (original first, then the
+            // translation); untranslated cues stay at two.
+            var lines = Array(CaptionText.chunk(cue.text).prefix(2))
+            if let translation = cue.translation {
+                lines += CaptionText.chunk(translation).prefix(2)
+            }
+            let body = lines.joined(separator: "\n")
             let end = max(cue.end, cue.start + 0.5)
             return "\(index + 1)\n\(CaptionCue.srtTime(cue.start)) --> \(CaptionCue.srtTime(end))\n\(body)"
         }
