@@ -228,14 +228,92 @@
   details.limits .body{color:var(--muted); font-size:.94rem}
   details.limits li{margin:6px 0}
   a{color:var(--accent-ink)}
+
+  /* ---------- app modes: 字幕 / 翻譯 / 學習 / 圖片 ---------- */
+  .app-modes{
+    display:grid; grid-template-columns:repeat(4,1fr); gap:4px;
+    background:var(--panel); border:1.5px solid var(--line);
+    border-radius:14px; padding:4px; margin:0 0 18px;
+  }
+  .app-mode{
+    font:inherit; font-weight:700; font-size:1.02rem; cursor:pointer;
+    background:transparent; color:var(--muted); border:none; border-radius:10px;
+    padding:10px 6px; min-height:2.75rem;
+  }
+  .app-mode small{display:block; font-weight:400; font-size:.72rem; letter-spacing:.04em}
+  .app-mode[aria-selected="true"]{background:var(--accent); color:#1c1503}
+  @media (prefers-color-scheme: dark){ .app-mode[aria-selected="true"]{color:#241a02} }
+  .mode-panel{margin:0 0 18px}
+  .mode-panel[hidden]{display:none}
+  .mode-panel h2{font-size:1.05rem; margin:0 0 8px}
+  .mode-panel .lede-note{color:var(--muted); margin:0 0 14px; max-width:720px}
+  .mode-listening{
+    display:flex; gap:10px; align-items:center; flex-wrap:wrap;
+    background:var(--accent-soft); border:1px solid var(--line);
+    border-radius:10px; padding:10px 14px; margin:0 0 14px; font-size:.92rem;
+  }
+  .mode-listening[hidden]{display:none}
+  /* 字幕 is pure capture: no translation controls. 翻譯 hides the spoken-
+     language field and the old toggle box; the direction panel below is
+     the one place languages are chosen there. */
+  .wrap[data-app-mode="captions"] .translate-box,
+  .wrap[data-app-mode="translate"] .translate-box,
+  .wrap[data-app-mode="translate"] .lang-field{display:none}
+  .wrap[data-app-mode="translate"] #src-file{display:none}
+  .wrap[data-app-mode="translate"].show-file-source #src-file{display:flex}
+  .wrap[data-app-mode="learn"] .layout,
+  .wrap[data-app-mode="image"] .layout{display:none}
+  /* 翻譯: larger dual captions (original + translation) */
+  .wrap[data-app-mode="translate"] .stage{min-height:360px}
+  .wrap[data-app-mode="translate"] .caption-live{font-size:calc(var(--caption-size) * 1.12)}
+  .wrap[data-app-mode="translate"] .caption-live .cap-translated{
+    font-size:.72em; color:#ffe9b0; margin-top:.28em;
+  }
+  .direction-grid{display:grid; grid-template-columns:1fr auto 1fr; gap:10px; align-items:stretch}
+  @media (max-width:560px){ .direction-grid{grid-template-columns:1fr} .swap-btn{justify-self:center} }
+  .direction{
+    text-align:left; background:transparent; color:var(--ink);
+    border:1.5px solid var(--line); border-radius:12px; padding:12px 14px;
+    cursor:pointer; font:inherit;
+  }
+  .direction b{display:block; font-size:1.05rem}
+  .direction span{display:block; color:var(--muted); font-size:.88rem; margin-top:2px}
+  .direction[aria-pressed="true"]{border-color:var(--accent); background:var(--accent-soft)}
+  .swap-btn{align-self:center}
+  .pair-grid{display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-top:6px}
+  @media (max-width:560px){ .pair-grid{grid-template-columns:1fr} }
+  .pair-grid label.field{margin-top:8px}
+  /* 學習 cards */
+  .learn-grid{display:grid; grid-template-columns:repeat(auto-fill,minmax(250px,1fr)); gap:12px; margin-top:14px}
+  .learn-card{border:1.5px solid var(--line); border-radius:12px; padding:14px; background:var(--panel)}
+  .learn-card .collocation{font-size:1.15rem; font-weight:700; margin:0}
+  .learn-card .count{color:var(--accent-ink); font-size:.82rem; font-weight:700}
+  .learn-card .source{color:var(--muted); font-size:.92rem; margin:8px 0 0}
+  .learn-card .source-trans{color:var(--muted); font-size:.92rem; margin:4px 0 0}
+  .learn-empty{
+    border:1.5px dashed var(--line); border-radius:12px; padding:22px;
+    color:var(--muted); text-align:center; margin-top:14px;
+  }
+  .learn-empty[hidden]{display:none}
+  /* 圖片 placeholder */
+  .ocr-flow{display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin:14px 0; font-weight:700}
+  .ocr-flow .step{border:1.5px solid var(--line); border-radius:999px; padding:8px 16px}
+  .ocr-flow .arrow{color:var(--muted)}
 </style>
 </head>
 <body>
-<div class="wrap">
+<div class="wrap" id="app-wrap" data-app-mode="captions">
   <header class="lede">
     <h1>Subtitles for videos that <span class="hl">don’t have any</span></h1>
     <p>Open the video in another tab, share that tab’s audio here, and read along as captions appear. Works for embedded players like the Conduct blog video, YouTube, lectures — anything playing in your browser.</p>
   </header>
+
+  <nav class="app-modes" role="tablist" aria-label="模式">
+    <button type="button" class="app-mode" id="appmode-captions" role="tab" aria-selected="true" data-app-mode="captions">字幕<small>Captions</small></button>
+    <button type="button" class="app-mode" id="appmode-translate" role="tab" aria-selected="false" data-app-mode="translate">翻譯<small>Translate</small></button>
+    <button type="button" class="app-mode" id="appmode-learn" role="tab" aria-selected="false" data-app-mode="learn">學習<small>Learn</small></button>
+    <button type="button" class="app-mode" id="appmode-image" role="tab" aria-selected="false" data-app-mode="image">圖片<small>Image OCR</small></button>
+  </nav>
 
   <div class="script-check" id="script-check" role="alert">
     <h2>The buttons aren’t running in this tab</h2>
@@ -250,6 +328,86 @@
       <button type="button" class="btn" id="standalone-open">Try opening in a new tab</button>
     </div>
     <p class="note" id="standalone-note"><b>1.</b> Download the file. <b>2.</b> Open <b>live-subtitles.html</b> in Chrome (double-click it, or drag it into a Chrome window), keeping the video in another tab. <b>3.</b> There, press <b>Start captions</b>, choose <b>Chrome Tab</b> at the top of Chrome’s sharing window, click the video’s tab, tick <b>“Also share tab audio”</b> (bottom-left), then press <b>Share</b> and play the video.</p>
+  </section>
+
+  <!-- 翻譯 mode: two-way conversation translation. Translation is always
+       on in this mode; direction decides which language is recognised and
+       which it is translated into. -->
+  <section class="panel mode-panel" id="translate-panel" hidden aria-labelledby="translate-h">
+    <h2 id="translate-h">翻譯 · 雙向對話翻譯</h2>
+    <p class="lede-note">翻譯在這個模式永遠開啟。預設對方說義大利文、你說繁體中文；按方向按鈕（或交換）切換現在誰在說話，辨識語言會跟著換，逐字稿和聆聽都不會中斷。以麥克風為主，也可以改用下方分享分頁音訊。</p>
+    <div class="direction-grid" role="group" aria-label="說話方向">
+      <button type="button" class="direction" id="dir-other" aria-pressed="true">
+        <b>對方說話</b><span id="dir-other-desc">Italiano → 繁體中文</span>
+      </button>
+      <button type="button" class="btn small swap-btn" id="dir-swap" aria-label="交換方向">⇅ 交換</button>
+      <button type="button" class="direction" id="dir-me" aria-pressed="false">
+        <b>我說話</b><span id="dir-me-desc">繁體中文 → Italiano</span>
+      </button>
+    </div>
+    <div class="pair-grid">
+      <label class="field" for="other-lang">對方的語言
+        <select id="other-lang">
+          <option value="it-IT" selected>Italiano</option>
+          <option value="en-GB">English (UK)</option>
+          <option value="en-US">English (US)</option>
+          <option value="zh-TW">中文（台灣）</option>
+          <option value="zh-CN">中文（简体）</option>
+          <option value="ko-KR">한국어</option>
+          <option value="ja-JP">日本語</option>
+          <option value="es-ES">Español</option>
+          <option value="fr-FR">Français</option>
+          <option value="de-DE">Deutsch</option>
+        </select>
+      </label>
+      <label class="field" for="my-lang">我的語言
+        <select id="my-lang">
+          <option value="zh-TW" selected>繁體中文（台灣）</option>
+          <option value="en">English</option>
+          <option value="zh-CN">简体中文</option>
+          <option value="ko-KR">한국어</option>
+          <option value="ja-JP">日本語</option>
+          <option value="es-ES">Español</option>
+          <option value="fr-FR">Français</option>
+          <option value="de-DE">Deutsch</option>
+          <option value="it-IT">Italiano</option>
+        </select>
+      </label>
+    </div>
+    <p class="translate-hint" id="translate-status" role="status"></p>
+  </section>
+
+  <!-- 學習 mode: rule-based collocation candidates from this session's
+       transcript. Basic extraction only — not LLM analysis. -->
+  <section class="panel mode-panel" id="learn-panel" hidden aria-labelledby="learn-h">
+    <h2 id="learn-h">學習 · 搭配詞（collocations）</h2>
+    <p class="lede-note">從這次的逐字稿裡，用簡單規則（常一起出現的內容詞組合、過濾停用詞）抓出值得學的搭配詞候選。這是<strong>基本擷取，尚非 LLM 分析</strong>——之後會接上 LLM 做更準的挑選和解說。目前以英文最準，其他語言效果有限。</p>
+    <div class="mode-listening" id="learn-listening" hidden>
+      <span>聆聽進行中——切換模式不會停止辨識，新的句子會繼續進逐字稿。</span>
+      <button type="button" class="btn small mode-stop-btn">停止聆聽</button>
+    </div>
+    <button type="button" class="btn small" id="learn-refresh">重新擷取</button>
+    <span class="toast" id="learn-count" role="status"></span>
+    <div class="learn-empty" id="learn-empty">還沒有逐字稿。先到<strong>字幕</strong>或<strong>翻譯</strong>模式擷取一段語音（播放影片、或跟人講話），再回來這裡看搭配詞。</div>
+    <div class="learn-grid" id="learn-grid"></div>
+  </section>
+
+  <!-- 圖片 mode: placeholder. Browser OCR needs a library (e.g.
+       Tesseract.js) or an API; neither is bundled yet. -->
+  <section class="panel mode-panel" id="image-panel" hidden aria-labelledby="image-h">
+    <h2 id="image-h">圖片 · 拍照翻譯（即將推出）</h2>
+    <p class="lede-note">規劃中的流程：拍下菜單、招牌或文件，辨識出文字後直接翻譯。瀏覽器裡做 OCR 需要額外的辨識函式庫或線上 API，目前還沒接上，所以這個模式先放著——按鈕還不能用。</p>
+    <div class="mode-listening" id="image-listening" hidden>
+      <span>聆聽進行中——切換模式不會停止辨識。</span>
+      <button type="button" class="btn small mode-stop-btn">停止聆聽</button>
+    </div>
+    <div class="ocr-flow" aria-hidden="true">
+      <span class="step">上傳圖片</span><span class="arrow">→</span>
+      <span class="step">辨識文字</span><span class="arrow">→</span>
+      <span class="step">翻譯</span>
+    </div>
+    <input type="file" accept="image/*" disabled aria-label="上傳圖片（即將推出）">
+    <button type="button" class="btn" disabled>辨識並翻譯（即將推出）</button>
   </section>
 
   <div class="layout">
@@ -299,7 +457,7 @@
           <video class="filepreview" id="file-video" controls playsinline hidden></video>
         </div>
 
-        <label class="field" for="lang">Spoken language
+        <label class="field lang-field" for="lang">Spoken language
           <select id="lang">
             <option value="en-GB" selected>English (UK)</option>
             <option value="en-US">English (US)</option>
@@ -334,7 +492,6 @@
             </select>
           </label>
           <p class="translate-hint">Shows a translation under each caption — for example spoken Italiano → 繁體中文. Translation runs on this device when Chrome supports it; otherwise caption text (not audio) is sent to a free online translation service.</p>
-          <p class="translate-hint" id="translate-status" role="status"></p>
         </div>
 
         <label class="field" for="size">Caption size</label>
@@ -352,7 +509,7 @@
             <li><b>Inside an app’s embedded view</b> (like Muse’s), Chrome blocks tab sharing and the microphone before any picker appears. Use the yellow box at the top to download the standalone file and open it in Chrome. (A tab opened from inside the frame inherits the same blocks, so its buttons may not respond.)</li>
             <li><b>Netflix and similar apps:</b> if it plays in a Chrome tab, try tab mode. If the app blocks capture or you’re watching on a TV, microphone mode still works — turn the volume up and keep this device nearby. In 影片模式 the microphone leaves speaker sound unprocessed (echo cancellation and noise suppression can erase played-back speech); switch to 對話模式 for talking with a real person, where auto gain and noise suppression are turned on to lift a voice across a counter. Recognition restarts automatically after pauses, keeping any half-heard phrase instead of dropping it.</li>
             <li><b>Nothing is recorded or saved.</b> The transcript lives only in this tab until you copy or download it. Depending on your browser, speech recognition may send audio to Google or Apple to transcribe.</li>
-            <li><b>Translation is optional and off until you turn it on.</b> When Chrome’s built-in translator supports the language pair, translation happens on this device and caption text stays here. Otherwise caption text (not audio) is sent to a free online translation service, which can rate-limit heavy use — captions themselves keep going either way. The transcript and the .srt file put the translation on the line under the original.</li>
+            <li><b>字幕 mode is pure capture; translation lives in 翻譯 mode</b>, where it is always on (default Italiano ⇄ 繁體中文， direction buttons switch who is speaking). When Chrome’s built-in translator supports the language pair, translation happens on this device and caption text stays here. Otherwise caption text (not audio) is sent to a free online translation service, which can rate-limit heavy use — captions themselves keep going either way. The transcript and the .srt file put the translation on the line under the original.</li>
             <li>Captions run a second or two behind the speech, and names or fast overlapping talk can come out wrong. Treat them as a reading aid, not a perfect transcript.</li>
           </ul>
         </div>
@@ -425,6 +582,11 @@
     modeSwitchSeq: 0,
     micProcessingOn: false,
     translateOn: false, translateTarget: "zh-TW",
+    appMode: "captions",      // captions | translate | learn | image
+    direction: "other",       // translate mode: other | me (who is speaking)
+    otherLang: "it-IT", myLang: "zh-TW",
+    captionsLang: "en-GB",    // spoken language remembered for 字幕 mode
+    translateVisited: false,
     segSeq: 0, transEpoch: 0, transPending: 0,
     transQueue: Promise.resolve(), transCache: {}, transCacheKeys: [],
     liveTransFinal: "", liveTransFinalSeg: 0,
@@ -518,6 +680,38 @@
     if (tstat) tstat.textContent = "";
     var stg = clone.querySelector("#stage");
     if (stg) stg.classList.remove("translating");
+    /* Mode UI back to 字幕 defaults, whatever mode this copy was in. */
+    var wrapEl = clone.querySelector("#app-wrap");
+    if (wrapEl) { wrapEl.setAttribute("data-app-mode", "captions"); wrapEl.classList.remove("show-file-source"); }
+    ["captions","translate","learn","image"].forEach(function(m){
+      var tab = clone.querySelector("#appmode-" + m);
+      if (tab) tab.setAttribute("aria-selected", m === "captions" ? "true" : "false");
+    });
+    ["translate-panel","learn-panel","image-panel"].forEach(function(id){
+      var panel = clone.querySelector("#" + id);
+      if (panel) panel.hidden = true;
+    });
+    var lg = clone.querySelector("#learn-grid");
+    if (lg) lg.innerHTML = "";
+    var le = clone.querySelector("#learn-empty");
+    if (le) le.hidden = false;
+    var lc = clone.querySelector("#learn-count");
+    if (lc) lc.textContent = "";
+    ["learn-listening","image-listening"].forEach(function(id){
+      var bar = clone.querySelector("#" + id);
+      if (bar) bar.hidden = true;
+    });
+    var dOther = clone.querySelector("#dir-other");
+    if (dOther) dOther.setAttribute("aria-pressed", "true");
+    var dMe = clone.querySelector("#dir-me");
+    if (dMe) dMe.setAttribute("aria-pressed", "false");
+    [["#lang","en-GB"],["#other-lang","it-IT"],["#my-lang","zh-TW"]].forEach(function(pair){
+      var sel = clone.querySelector(pair[0]);
+      if (sel) Array.prototype.forEach.call(sel.options, function(o){
+        if (o.value === pair[1]) o.setAttribute("selected", "");
+        else o.removeAttribute("selected");
+      });
+    });
     var tg = clone.querySelector("#toggle-btn");
     if (tg) { tg.disabled = false; tg.classList.remove("stop"); tg.textContent = "▶ Start captions"; }
     var st = clone.querySelector("#status-text");
@@ -741,9 +935,13 @@
     } else if (state.wantListening && state.source === "mic" && state.micMode === "conversation") {
       html = '<span class="placeholder">聆聽中…<br>對方說話時，字幕會出現在這裡。</span>';
     } else if (state.wantListening) {
-      html = '<span class="placeholder">Listening…<br>Play the video; captions appear here.</span>';
+      html = state.appMode === "translate"
+        ? '<span class="placeholder">聆聽中…<br>說話時，原文和翻譯會出現在這裡。</span>'
+        : '<span class="placeholder">Listening…<br>Play the video; captions appear here.</span>';
     } else {
-      html = '<span class="placeholder">Press Start, then play the video.<br>Captions appear here, two lines at a time.</span>';
+      html = state.appMode === "translate"
+        ? '<span class="placeholder">按 Start 開始翻譯。<br>對方說話時，原文在上、翻譯在下。</span>'
+        : '<span class="placeholder">Press Start, then play the video.<br>Captions appear here, two lines at a time.</span>';
     }
     liveEl.innerHTML = html;
     if (state.pipLive) {
@@ -819,6 +1017,7 @@
       queueSegmentTranslation(seg);
     });
     transcriptEl.scrollTop = transcriptEl.scrollHeight;
+    if (state.appMode === "learn") renderLearn();
   }
 
   /* ---------- real-time translation ----------
@@ -1071,6 +1270,7 @@
           renderCaption();
         }
         refreshTransStatus();
+        if (state.appMode === "learn") renderLearn(); // card translations fill in
       } catch (e) {
         if (epoch === state.transEpoch) handleTransError(e);
       } finally {
@@ -1127,7 +1327,7 @@
       escapeHtml(text) + "</span>";
   }
 
-  function onTranslationSettingsChanged(backlog){
+  function onTranslationSettingsChanged(backlog, onlyUntranslated){
     state.transEpoch++; // queued translations for the old settings are stale
     state.transPending = 0;
     state.liveTransFinal = ""; state.liveTransFinalSeg = 0;
@@ -1141,7 +1341,7 @@
       /* Catch up the recent transcript (bounded, so turning translation
          on mid-video does not fire hundreds of requests). */
       state.segments.slice(-50).forEach(function(seg){
-        if (!seg.translation || seg.translationTarget !== state.translateTarget) {
+        if (!seg.translation || (!onlyUntranslated && seg.translationTarget !== state.translateTarget)) {
           queueSegmentTranslation(seg);
         }
       });
@@ -1153,27 +1353,316 @@
   function savePrefs(){
     try {
       localStorage.setItem("live-subtitles-prefs", JSON.stringify({
-        lang: $("lang").value,
+        lang: state.captionsLang,
+        captionsLang: state.captionsLang,
         translateOn: state.translateOn,
-        translateTarget: state.translateTarget
+        translateTarget: state.translateTarget,
+        appMode: state.appMode,
+        direction: state.direction,
+        otherLang: state.otherLang,
+        myLang: state.myLang,
+        translateVisited: state.translateVisited
       }));
     } catch (e) { /* private mode / file origin: prefs just don't stick */ }
   }
+  /* Returns the app mode to start in. Old prefs (pre mode-split) with
+     translation on migrate to 翻譯 mode, where translation now lives. */
   function loadPrefs(){
     try {
       var prefs = JSON.parse(localStorage.getItem("live-subtitles-prefs") || "null");
-      if (!prefs) return;
+      if (!prefs) return "captions";
       var langEl = $("lang"), targetEl = $("translate-lang");
-      if (prefs.lang && Array.prototype.some.call(langEl.options, function(o){ return o.value === prefs.lang; })) {
-        langEl.value = prefs.lang;
+      var savedLang = prefs.captionsLang || prefs.lang;
+      if (savedLang && Array.prototype.some.call(langEl.options, function(o){ return o.value === savedLang; })) {
+        state.captionsLang = savedLang;
+        langEl.value = savedLang;
       }
       if (prefs.translateTarget && Array.prototype.some.call(targetEl.options, function(o){ return o.value === prefs.translateTarget; })) {
         state.translateTarget = prefs.translateTarget;
         targetEl.value = prefs.translateTarget;
       }
+      if (prefs.otherLang && Array.prototype.some.call($("other-lang").options, function(o){ return o.value === prefs.otherLang; })) {
+        state.otherLang = prefs.otherLang;
+      }
+      if (prefs.myLang && Array.prototype.some.call($("my-lang").options, function(o){ return o.value === prefs.myLang; })) {
+        state.myLang = prefs.myLang;
+      }
+      if (prefs.direction === "me" || prefs.direction === "other") state.direction = prefs.direction;
+      state.translateVisited = !!prefs.translateVisited;
       state.translateOn = !!prefs.translateOn;
       $("translate-on").checked = state.translateOn;
-    } catch (e) { /* ignore unreadable prefs */ }
+      if (["captions","translate","learn","image"].indexOf(prefs.appMode) >= 0) return prefs.appMode;
+      return state.translateOn ? "translate" : "captions";
+    } catch (e) { return "captions"; /* ignore unreadable prefs */ }
+  }
+
+
+  /* ---------- app modes: 字幕 / 翻譯 / 學習 / 圖片 ----------
+     One shared session underneath: the transcript, the captured stream
+     and the recogniser survive mode switching. Switching never stops
+     listening; the only restart it can cause is a fresh recogniser when
+     the recognition language itself changes (字幕 en-GB -> 翻譯 it-IT, or
+     flipping direction), exactly like changing the language picker —
+     the stream and transcript carry on, and any half-heard phrase is
+     flushed into the transcript first.
+       字幕 captions: pure capture, translation off, no translation UI.
+       翻譯 translate: translation always on, two-way direction buttons
+         (對方說話 / 我說話 + swap), default Italiano ⇄ 繁體中文，
+         microphone primary (tab audio still available).
+       學習 learn: rule-based collocation candidates from the transcript.
+       圖片 image: OCR placeholder (needs a library/API, not bundled). */
+  var APP_MODES = ["captions", "translate", "learn", "image"];
+  function spokenEquivalent(code){ return code === "en" ? "en-GB" : code; }
+  function targetEquivalent(spoken){ return /^en-/.test(spoken) ? "en" : spoken; }
+  function directionPair(){
+    return state.direction === "me"
+      ? { source: spokenEquivalent(state.myLang), target: targetEquivalent(state.otherLang) }
+      : { source: state.otherLang, target: state.myLang };
+  }
+  function langLabel(selectId, value){
+    var sel = $(selectId);
+    for (var i = 0; i < sel.options.length; i++) {
+      if (sel.options[i].value === value) return sel.options[i].textContent;
+    }
+    return value;
+  }
+  function syncDirectionUi(){
+    $("dir-other").setAttribute("aria-pressed", state.direction === "other" ? "true" : "false");
+    $("dir-me").setAttribute("aria-pressed", state.direction === "me" ? "true" : "false");
+    $("other-lang").value = state.otherLang;
+    $("my-lang").value = state.myLang;
+    var other = langLabel("other-lang", state.otherLang);
+    var mine = langLabel("my-lang", state.myLang);
+    $("dir-other-desc").textContent = other + " → " + mine;
+    $("dir-me-desc").textContent = mine + " → " + other;
+  }
+  function syncModeListeningBars(){
+    $("learn-listening").hidden = !state.wantListening;
+    $("image-listening").hidden = !state.wantListening;
+  }
+  function startLabel(){
+    return state.appMode === "translate" ? "▶ 開始翻譯" : "▶ Start captions";
+  }
+  function stopLabel(){
+    return state.appMode === "translate" ? "■ 停止翻譯" : "■ Stop captions";
+  }
+  /* Restart just the recogniser (fresh instance, same stream) so a new
+     recognition language takes effect; transcript/clock carry on. */
+  function restartRecognitionForLang(){
+    state.recSeq++;
+    var rec = state.recognition;
+    state.recognition = null;
+    cleanupRecTrack();
+    if (rec) { try { rec.stop(); } catch (e) {} }
+    state.restarting = true;
+    setStatus("Reconnecting…", true);
+    clearTimeout(state.restartTimer);
+    state.restartTimer = setTimeout(function(){
+      if (state.wantListening) startRecognition();
+    }, 150);
+  }
+  /* Point recognition + translation at a language pair. A half-heard
+     phrase is committed under the OLD pair first, so it is translated
+     in the direction it was actually spoken. */
+  function applyLanguagePair(source, target, translateOn, backlog){
+    var langChanged = $("lang").value !== source;
+    if (langChanged && state.wantListening) flushInterim();
+    $("lang").value = source;
+    state.translateTarget = target;
+    $("translate-lang").value = target;
+    state.translateOn = translateOn;
+    $("translate-on").checked = translateOn;
+    onTranslationSettingsChanged(backlog && translateOn, true);
+    if (langChanged && state.wantListening) restartRecognitionForLang();
+  }
+  function setDirection(dir){
+    state.direction = dir;
+    syncDirectionUi();
+    var pair = directionPair();
+    applyLanguagePair(pair.source, pair.target, true, false);
+    savePrefs();
+  }
+  function setAppMode(mode, opts){
+    opts = opts || {};
+    if (APP_MODES.indexOf(mode) < 0) mode = "captions";
+    if (mode === state.appMode && !opts.force) return;
+    state.appMode = mode;
+    var wrap = $("app-wrap");
+    wrap.setAttribute("data-app-mode", mode);
+    wrap.classList.toggle("show-file-source",
+      mode === "translate" && state.wantListening && state.source === "file");
+    APP_MODES.forEach(function(m){
+      $("appmode-" + m).setAttribute("aria-selected", m === mode ? "true" : "false");
+    });
+    $("translate-panel").hidden = mode !== "translate";
+    $("learn-panel").hidden = mode !== "learn";
+    $("image-panel").hidden = mode !== "image";
+    if (mode === "translate") {
+      if (!state.wantListening) {
+        /* Microphone primary: first visit defaults to mic + 對話 mode
+           (far-voice gain). Later visits keep the chosen source, except
+           file, which has no place in conversation translation. While
+           listening, the source is never yanked away. */
+        if (!state.translateVisited) { setSource("mic"); setMicMode("conversation"); }
+        else if (state.source === "file") setSource("mic");
+      }
+      state.translateVisited = true;
+      syncDirectionUi();
+      var pair = directionPair();
+      applyLanguagePair(pair.source, pair.target, true, true);
+    } else if (mode === "captions") {
+      applyLanguagePair(state.captionsLang, state.myLang, false, false);
+    } else if (mode === "learn") {
+      renderLearn();
+    }
+    /* learn/image keep the current language + translation settings, so
+       cards can show translations and listening continues untouched. */
+    if (!state.wantListening) toggleBtn.textContent = startLabel();
+    else toggleBtn.textContent = stopLabel();
+    syncModeListeningBars();
+    savePrefs();
+    renderCaption();
+  }
+  APP_MODES.forEach(function(m){
+    $("appmode-" + m).addEventListener("click", function(){ setAppMode(m); });
+  });
+  $("dir-other").addEventListener("click", function(){ setDirection("other"); });
+  $("dir-me").addEventListener("click", function(){ setDirection("me"); });
+  $("dir-swap").addEventListener("click", function(){
+    setDirection(state.direction === "other" ? "me" : "other");
+  });
+  $("other-lang").addEventListener("change", function(){
+    state.otherLang = this.value;
+    syncDirectionUi();
+    var pair = directionPair();
+    applyLanguagePair(pair.source, pair.target, true, false);
+    savePrefs();
+  });
+  $("my-lang").addEventListener("change", function(){
+    state.myLang = this.value;
+    syncDirectionUi();
+    var pair = directionPair();
+    applyLanguagePair(pair.source, pair.target, true, false);
+    savePrefs();
+  });
+  Array.prototype.forEach.call(document.querySelectorAll(".mode-stop-btn"), function(btn){
+    btn.addEventListener("click", function(){ if (state.wantListening) stopAll(); });
+  });
+  $("learn-refresh").addEventListener("click", renderLearn);
+
+  /* ---------- 學習： basic collocation extraction ----------
+     Lightweight rules, honestly labelled: adjacent bigrams/trigrams of
+     content words (stopwords filtered; a preposition may sit inside or
+     end a candidate, so "cup of tea" / "take care of" survive), counted
+     across the session transcript. English stopwords are the fullest;
+     Italian/Spanish/French/German get a small set, and scripts without
+     spaces (中文/日本語） yield no candidates rather than fake ones.
+     An LLM pass later can rank and explain these properly. */
+  var STOPWORDS = {};
+  ("the a an and or but if then else when while of at by for with about into through after over " +
+   "i you he she it we they me him her us them my your his its our their mine yours " +
+   "am is are was were be been being have has had do does did will would can could shall should may might must " +
+   "please thank thanks hello goodbye yes okay well this that these those there here what which who whom whose why how all any both each few more most other some such no nor not only own same so than too very just as in on to from up down out off again once " +
+   "il lo la i gli le un uno una di che e è non si più anche come ma se ne ci del della dei delle nel nella al alla dal dalla sul sulla per con senza sono era io tu lui lei noi voi loro mio tuo suo nostro questo quello " +
+   "el los las una unos unas de que y en es se las por con no una su al lo como más pero sus ya este esta esto " +
+   "le les des du de la et est je tu il elle nous vous ils ce cette ces qui que dans sur pas pour avec " +
+   "der die das und ist ich du er sie es wir ihr den dem des ein eine einen einem einer nicht mit von zu im am an auf für"
+  ).split(/\s+/).forEach(function(w){ STOPWORDS[w] = true; });
+  var PREP_END = {};
+  "of to for in on with up down out off over about di a da per con de en".split(" ")
+    .forEach(function(w){ PREP_END[w] = true; });
+  var ALLOWED_MID = {};
+  "of to for in on with a an the di del della de la el".split(" ")
+    .forEach(function(w){ ALLOWED_MID[w] = true; });
+  function learnTokens(text){
+    var words = (text || "").toLowerCase().match(/[a-zà-ÿ']+/g) || [];
+    return words.map(function(w){ return w.replace(/^'+|'+$/g, ""); })
+      .filter(function(w){ return w.length > 1; });
+  }
+  function isContentWord(w){ return !STOPWORDS[w] && !PREP_END[w]; }
+  function validCollocation(tokens){
+    if (!isContentWord(tokens[0])) return false;
+    var last = tokens[tokens.length - 1];
+    if (!isContentWord(last) && !PREP_END[last]) return false;
+    var content = tokens.filter(isContentWord).length;
+    if (content < 2 && !(tokens.length === 2 && PREP_END[last])) return false;
+    for (var i = 1; i < tokens.length - 1; i++) {
+      if (!isContentWord(tokens[i]) && !ALLOWED_MID[tokens[i]]) return false;
+    }
+    return true;
+  }
+  function extractCollocations(segments){
+    var found = {};
+    (segments || []).forEach(function(seg){
+      var tokens = learnTokens(seg.text);
+      [2, 3].forEach(function(n){
+        for (var i = 0; i + n <= tokens.length; i++) {
+          var cand = tokens.slice(i, i + n);
+          if (!validCollocation(cand)) continue;
+          var key = cand.join(" ");
+          if (!found[key]) {
+            found[key] = { text: key, count: 0, segIds: {}, source: seg.text,
+                           translation: seg.translation || "" };
+          }
+          found[key].count++;
+          found[key].segIds[seg.id] = true;
+          if (!found[key].translation && seg.translation) {
+            found[key].translation = seg.translation;
+          }
+        }
+      });
+    });
+    var list = Object.keys(found).map(function(k){
+      var e = found[k];
+      e.segments = Object.keys(e.segIds).length;
+      delete e.segIds;
+      return e;
+    });
+    /* A bigram fully explained by an equally frequent trigram containing
+       it ("cup of" inside "cup of tea") is noise; drop it. */
+    list = list.filter(function(e){
+      if (e.text.split(" ").length !== 2) return true;
+      return !list.some(function(other){
+        return other !== e && other.count === e.count &&
+          (" " + other.text + " ").indexOf(" " + e.text + " ") >= 0;
+      });
+    });
+    list.sort(function(a, b){
+      return b.count - a.count ||
+        b.text.split(" ").length - a.text.split(" ").length ||
+        (a.text < b.text ? -1 : 1);
+    });
+    return list.slice(0, 24);
+  }
+  function renderLearn(){
+    var grid = $("learn-grid"), empty = $("learn-empty"), count = $("learn-count");
+    if (!grid) return;
+    var cards = extractCollocations(state.segments);
+    if (!state.segments.length) {
+      grid.innerHTML = "";
+      empty.hidden = false;
+      empty.innerHTML = "還沒有逐字稿。先到<strong>字幕</strong>或<strong>翻譯</strong>模式擷取一段語音（播放影片、或跟人講話），再回來這裡看搭配詞。";
+      count.textContent = "";
+      return;
+    }
+    if (!cards.length) {
+      grid.innerHTML = "";
+      empty.hidden = false;
+      empty.textContent = "逐字稿有了，但目前的基本擷取找不到搭配詞候選——它以英文最準，中文／日文等沒有空格的語言還抓不到。之後接上 LLM 分析會改善。";
+      count.textContent = "";
+      return;
+    }
+    empty.hidden = true;
+    count.textContent = "共 " + cards.length + " 個候選（基本擷取）";
+    grid.innerHTML = cards.map(function(card){
+      return '<article class="learn-card">' +
+        '<p class="collocation">' + escapeHtml(card.text) + "</p>" +
+        '<span class="count">出現 ' + card.count + " 次</span>" +
+        '<p class="source">' + escapeHtml(card.source) + "</p>" +
+        (card.translation
+          ? '<p class="source-trans">' + escapeHtml(card.translation) + "</p>" : "") +
+        "</article>";
+    }).join("");
   }
 
   /* ---------- audio level meter ---------- */
@@ -1542,7 +2031,7 @@
       stream = await acquireStream();
     } catch (e) {
       setStatus("Not listening", false);
-      toggleBtn.textContent = "▶ Start captions";
+      toggleBtn.textContent = startLabel();
       toggleBtn.classList.remove("stop");
       if (e && e.message === "no-tab-audio") {
         showMsg("That share had no audio. Press Start again, pick the video’s tab (not a window or screen), and tick “Share tab audio”.");
@@ -1594,7 +2083,8 @@
     startRecognition();
     setStatus(state.listeningLabel, true);
     updateDiag();
-    toggleBtn.textContent = "■ Stop captions";
+    toggleBtn.textContent = stopLabel();
+    syncModeListeningBars();
     toggleBtn.classList.add("stop");
     renderCaption();
     /* Permission granted (mic) — device labels are readable now. */
@@ -1632,7 +2122,8 @@
     state.liveTransInterim = ""; state.liveTransInterimFor = "";
     state.interimTransSeq++;
     setStatus("Not listening", false);
-    toggleBtn.textContent = "▶ Start captions";
+    toggleBtn.textContent = startLabel();
+    syncModeListeningBars();
     toggleBtn.classList.remove("stop");
     if (note) showMsg(note, true);
     updateDiag();
@@ -1795,21 +2286,14 @@
   }
 
   $("lang").addEventListener("change", function(){
+    if (state.appMode === "captions") state.captionsLang = this.value;
     savePrefs();
     onTranslationSettingsChanged(false);
     if (state.wantListening) {
       // Restart recogniser so the new language takes effect.
-      state.recSeq++;
       flushInterim();
       renderCaption();
-      var rec = state.recognition;
-      state.recognition = null;
-      cleanupRecTrack();
-      if (rec) { try { rec.stop(); } catch (e) {} }
-      state.restarting = true;
-      setStatus("Reconnecting…", true);
-      clearTimeout(state.restartTimer);
-      state.restartTimer = setTimeout(function(){ if (state.wantListening) startRecognition(); }, 150);
+      restartRecognitionForLang();
     }
   });
 
@@ -1940,6 +2424,7 @@
     elapsedEl.textContent = "00:00";
     transcriptEl.innerHTML = "";
     renderCaption();
+    if (state.appMode === "learn") renderLearn();
     toast("Cleared.");
   });
 
@@ -1973,12 +2458,34 @@
     showStandalone(false);
   }
 
-  loadPrefs();
+  var initialMode = loadPrefs();
+  setSource(canTab && isChromium ? "tab" : "mic");
+  setAppMode(initialMode, { force: true });
   $("stage").classList.toggle("translating", translationActive());
   refreshTransStatus();
   if (state.translateOn) prepareTranslation();
-  setSource(canTab && isChromium ? "tab" : "mic");
   renderCaption();
+
+  /* Small hook for automated tests / debugging in the console. */
+  window.LiveSubtitles = {
+    extractCollocations: extractCollocations,
+    setAppMode: setAppMode,
+    setDirection: setDirection,
+    _addSegment: addSegment,
+    _state: function(){
+      return {
+        appMode: state.appMode, direction: state.direction,
+        source: state.source, micMode: state.micMode,
+        wantListening: state.wantListening,
+        translateOn: state.translateOn,
+        lang: $("lang").value, translateTarget: state.translateTarget,
+        otherLang: state.otherLang, myLang: state.myLang,
+        segments: state.segments.map(function(seg){
+          return { text: seg.text, translation: seg.translation };
+        })
+      };
+    }
+  };
   if (restrictedStandalone) {
     showMsg("Start captions can’t work in this restricted tab — see the yellow box at the top for the downloaded file that does work.", true);
   } else if (!embedded && isDownloadedFile) {
