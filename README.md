@@ -6,6 +6,34 @@ your browser. Open it in desktop Chrome or Edge, share the video tab's audio
 one-to-two-line subtitles, with a pop-out window, a timestamped transcript,
 copy-to-clipboard, and `.srt` download.
 
+## Modes （字幕 / 翻譯 / 學習 / 圖片）
+
+A mode switcher at the top splits the app into four modes, sharing one
+session: **switching modes never stops listening or loses the transcript**
+(the recogniser only restarts, on the same stream, if the recognition
+language itself changes).
+
+- **字幕 Captions** — pure capture: tab / microphone / file sources,
+  rolling captions, pop-out, transcript, copy and `.srt`. No translation
+  controls.
+- **翻譯 Translate** — two-way conversation translation, always on in
+  this mode. Direction buttons （對方說話 / 我說話） plus a swap button
+  switch who is speaking; the default pair is **Italiano ⇄ 繁體中文**
+  (both languages are changeable). Microphone is primary (first visit
+  defaults to mic + 對話 mode); tab audio remains available. Captions
+  show large, original over translation, and the transcript / `.srt`
+  stay bilingual.
+- **學習 Learn** — collocation candidates extracted from this session's
+  transcript with lightweight rules (frequent content-word
+  bigrams/trigrams, stopword filtering; English best, small stopword
+  sets for Italian/Spanish/French/German, no candidates for
+  space-less scripts). Cards show the collocation, its count, the
+  source sentence and its translation if one exists. This is **basic
+  rule-based extraction, not LLM analysis** — an LLM pass is planned.
+- **圖片 Image OCR** — placeholder only: the planned flow
+  （上傳圖片 → 辨識文字 → 翻譯） with disabled controls. Browser OCR needs
+  a library (e.g. Tesseract.js) or an API, neither bundled yet.
+
 ## Spoken languages
 
 English (UK/US/Australia), 中文（台灣）, 中文（简体）, 한국어, 日本語,
@@ -13,11 +41,13 @@ Español, Français, Deutsch, and **Italiano (`it-IT`)**.
 
 ## Real-time translation
 
-Translation is **off until you turn it on** (「即時翻譯 · Translate
-captions」). The target language defaults to **繁體中文（台灣） (`zh-TW`)**
-and can also be English, 简体中文， 한국어, 日本語, Español, Français,
-Deutsch, or Italiano — so, for example, an Italian video can be captioned in
-Italian with a Traditional Chinese translation underneath.
+Translation lives in **翻譯 mode**, where it is always on; 字幕 mode is
+pure capture with translation off. The default pair is **Italiano ⇄
+繁體中文（台灣） (`zh-TW`)**, and either side can be changed (English,
+简体中文， 한국어, 日本語, Español, Français, Deutsch, Italiano) — so, for
+example, an Italian speaker can be captioned in Italian with a
+Traditional Chinese translation underneath, then a direction flip
+recognises Traditional Chinese and translates it into Italian.
 
 - The original caption (up to two lines) is shown first, with the
   translation in smaller text beneath it, both on the stage and in the
@@ -34,11 +64,13 @@ Italian with a Traditional Chinese translation underneath.
 - If the spoken and target languages are the same (e.g. English → English),
   translation pauses with an explanatory note instead of making pointless
   requests. 中文（台灣） → 简体中文 still runs, as a script conversion.
-- Turning translation on mid-video also translates the most recent
-  transcript lines (up to 50).
-- Spoken language and translation choices are remembered on the device
-  (`localStorage`); the downloaded standalone copy starts with translation
-  off again.
+- Entering 翻譯 mode also translates recent transcript lines that have
+  no translation yet (up to 50); flipping direction does not overwrite
+  translations made in the other direction.
+- Mode, direction, language pair and the 字幕 spoken language are
+  remembered on the device (`localStorage`); old preferences with
+  translation on migrate to 翻譯 mode. The downloaded standalone copy
+  starts back in 字幕 mode with default languages.
 
 ### How translation works, and privacy
 
@@ -59,34 +91,3 @@ The online endpoints are free/unofficial tiers and can rate-limit heavy use
 (MyMemory's anonymous quota is especially small). Rate limits and network
 failures only pause translation, with a status message and automatic retry —
 captions themselves keep going.
-
-## How to use
-
-1. Open `live-subtitles.html` in desktop Chrome or Edge.
-2. Keep the video open in another tab.
-3. Choose tab audio and press **Start captions**.
-4. Select the video tab and tick **Also share tab audio**.
-5. Press **Share**, then play the video.
-6. Use **Pop out captions** to place the captions beside the video.
-7. Optionally turn on **Translate captions** and pick a target language.
-
-## iOS app
-
-A native SwiftUI iOS version lives in [`ios/`](ios/README.md), with the same
-captioning, Italian support, and real-time translation (using Apple's
-on-device Translation framework).
-
-## Limitations and privacy
-
-- Tab-audio capture and speech recognition support vary by browser; desktop Chrome is the primary target.
-- Some DRM-protected services may block tab-audio capture, in which case microphone mode may work with lower accuracy.
-- Chrome speech recognition may send audio to a speech service and may not run entirely on-device.
-- Recognition accuracy depends on audio quality, accent, background noise, and the selected language.
-
-## Status
-
-Personal prototype, validated with an embedded web video in Chrome.
-
-## License
-
-MIT
