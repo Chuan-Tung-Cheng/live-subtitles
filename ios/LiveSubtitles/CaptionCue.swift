@@ -140,3 +140,35 @@ struct SRTDocument: FileDocument {
         FileWrapper(regularFileWithContents: Data(text.utf8))
     }
 }
+
+/// The languages offered everywhere in the app (recognition,
+/// translation source/target, image OCR), with the mapping to the
+/// language codes Apple's Translation framework expects.
+enum AppLanguages {
+    static let all: [(id: String, label: String)] = [
+        ("en-US", "English"),
+        ("zh-TW", "繁體中文"),
+        ("ko-KR", "한국어"),
+        ("ja-JP", "日本語"),
+        ("zh-CN", "简体中文"),
+        ("es-ES", "Español"),
+        ("fr-FR", "Français"),
+        ("de-DE", "Deutsch"),
+        ("it-IT", "Italiano"),
+    ]
+
+    static func label(for id: String) -> String {
+        all.first { $0.id == id }?.label ?? id
+    }
+
+    /// Maps a recognition locale to the language code the Translation
+    /// framework expects (it distinguishes Chinese by script, and uses
+    /// bare language codes for the others).
+    static func translationCode(for localeID: String) -> String {
+        switch localeID {
+        case "zh-TW": return "zh-Hant"
+        case "zh-CN": return "zh-Hans"
+        default: return String(localeID.prefix(2))
+        }
+    }
+}
