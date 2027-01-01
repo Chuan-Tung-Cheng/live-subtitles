@@ -8,6 +8,15 @@ struct CaptionCue: Identifiable, Equatable {
     let start: TimeInterval
     let end: TimeInterval
     let text: String
+    /// Translation of `text`, filled in asynchronously when real-time
+    /// translation is on; nil until it arrives (or if it is off).
+    var translation: String?
+    /// Direction context captured when the cue was recognised, so a
+    /// two-way conversation keeps each sentence's own source/target
+    /// pair even after the user swaps direction.
+    var sourceLanguage: String = ""
+    var targetLanguage: String = ""
+    var speakerLabel: String = ""
 
     /// "00:01:23" style timestamp for the on-screen transcript.
     var startLabel: String { CaptionCue.clock(start) }
@@ -76,15 +85,31 @@ enum CaptionText {
 }
 
 /// Builds a plain-text transcript and an SRT subtitle file from cues.
+/// When a cue has a translation it is included under the original:
+/// an indented "↳" line in plain text, and extra line(s) after the
+/// original in SRT (a bilingual cue).
 enum TranscriptExporter {
     static func plainText(cues: [CaptionCue]) -> String {
-        cues.map { "[\($0.startLabel)] \($0.text)" }.joined(separator: "\n")
+        cues.map { cue in
+            let direction = cue.speakerLabel.isEmpty ? "" : " \(cue.speakerLabel)"
+            var entry = "[\(cue.startLabel)]\(direction) \(cue.text)"
+            if let translation = cue.translation {
+                entry += "\n    ↳ \(translation)"
+            }
+            return entry
+        }
+        .joined(separator: "\n")
     }
 
     static func srt(cues: [CaptionCue]) -> String {
         cues.enumerated().map { index, cue in
-            // SRT cues are capped at two lines.
-            let body = CaptionText.chunk(cue.text).prefix(2).joined(separator: "\n")
+            // Keep the full sentence in both languages; long speech
+            // must not be truncated in the export.
+            var lines = CaptionText.chunk(cue.text)
+            if let translation = cue.translation {
+                lines += CaptionText.chunk(translation)
+            }
+            let body = lines.joined(separator: "\n")
             let end = max(cue.end, cue.start + 0.5)
             return "\(index + 1)\n\(CaptionCue.srtTime(cue.start)) --> \(CaptionCue.srtTime(end))\n\(body)"
         }
@@ -113,5 +138,37 @@ struct SRTDocument: FileDocument {
 
     func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
         FileWrapper(regularFileWithContents: Data(text.utf8))
+    }
+}
+
+/// The languages offered everywhere in the app (recognition,
+/// translation source/target, image OCR), with the mapping to the
+/// language codes Apple's Translation framework expects.
+enum AppLanguages {
+    static let all: [(id: String, label: String)] = [
+        ("en-US", "English"),
+        ("zh-TW", "繁體中文"),
+        ("ko-KR", "한국어"),
+        ("ja-JP", "日本語"),
+        ("zh-CN", "简体中文"),
+        ("es-ES", "Español"),
+        ("fr-FR", "Français"),
+        ("de-DE", "Deutsch"),
+        ("it-IT", "Italiano"),
+    ]
+
+    static func label(for id: String) -> String {
+        all.first { $0.id == id }?.label ?? id
+    }
+
+    /// Maps a recognition locale to the language code the Translation
+    /// framework expects (it distinguishes Chinese by script, and uses
+    /// bare language codes for the others).
+    static func translationCode(for localeID: String) -> String {
+        switch localeID {
+        case "zh-TW": return "zh-Hant"
+        case "zh-CN": return "zh-Hans"
+        default: return String(localeID.prefix(2))
+        }
     }
 }

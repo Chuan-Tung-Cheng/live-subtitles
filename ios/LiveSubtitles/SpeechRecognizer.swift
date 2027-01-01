@@ -106,7 +106,24 @@ final class SpeechRecognizer: NSObject, ObservableObject {
     /// UID of the chosen input, or nil for the system default.
     @Published private(set) var selectedInputUID: String?
 
-    private(set) var localeIdentifier = "en-US"
+    private(set) var localeIdentifier = "it-IT"
+
+    /// Direction context stamped onto each new cue (two-way mode).
+    private var cueSourceLanguage = "it-IT"
+    private var cueTargetLanguage = "zh-TW"
+    private var cueSpeakerLabel = "對方說話"
+
+    func configureCaptionContext(source: String, target: String, speakerLabel: String) {
+        cueSourceLanguage = source
+        cueTargetLanguage = target
+        cueSpeakerLabel = speakerLabel
+    }
+
+    /// Saves any interim text into the transcript immediately, e.g.
+    /// before swapping conversation direction.
+    func flushInterimNow() {
+        flushInterim()
+    }
 
     private let audioEngine = AVAudioEngine()
     private let requestBox = RequestBox()
@@ -256,6 +273,21 @@ final class SpeechRecognizer: NSObject, ObservableObject {
         if !isListening { baseDate = nil }
     }
 
+    /// Attaches a translation to a finalised cue (real-time translation
+    /// results arrive asynchronously, after the cue already exists).
+    func setTranslation(_ text: String, for cueID: UUID) {
+        guard let index = cues.firstIndex(where: { $0.id == cueID }) else { return }
+        cues[index].translation = text
+    }
+
+    /// Drops all cue translations, e.g. when the target language
+    /// changes and every cue needs re-translating.
+    func clearTranslations() {
+        for index in cues.indices {
+            cues[index].translation = nil
+        }
+    }
+
     // MARK: - Authorization
 
     private func requestSpeechAuthorization() async -> Bool {
@@ -268,7 +300,7 @@ final class SpeechRecognizer: NSObject, ObservableObject {
 
     private func requestMicrophoneAuthorization() async -> Bool {
         await withCheckedContinuation { continuation in
-            AVAudioSession.sharedInstance().requestRecordPermission { granted in
+            AVAudioApplication.shared.requestRecordPermission { granted in
                 continuation.resume(returning: granted)
             }
         }
@@ -467,7 +499,10 @@ final class SpeechRecognizer: NSObject, ObservableObject {
         let base = baseDate ?? Date()
         let start = (segmentStartDate ?? Date()).timeIntervalSince(base)
         let end = Date().timeIntervalSince(base)
-        cues.append(CaptionCue(start: max(0, start), end: max(end, start + 0.5), text: trimmed))
+        cues.append(CaptionCue(start: max(0, start), end: max(end, start + 0.5), text: trimmed,
+                               sourceLanguage: cueSourceLanguage,
+                               targetLanguage: cueTargetLanguage,
+                               speakerLabel: cueSpeakerLabel))
         segmentStartDate = nil
     }
 
